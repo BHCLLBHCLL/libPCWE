@@ -1,0 +1,76 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE: 1D Gaussian pulse (d'Alembert test)    |
+|  \\    /   O peration     |                                                 |
+|   \\  /    A nd           | Domain: [-0.5, 2.5] x [0, 0.01] x [0, 0.001] m |
+|    \\/     M anipulation  | Mesh: 600 x 1 x 1 (dx = 5 mm), c0 = 1 m/s       |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+convertToMeters 1;
+
+vertices
+(
+    (-0.5   0      0      )
+    (2.5    0      0      )
+    (2.5    0.01   0      )
+    (-0.5   0.01   0      )
+    (-0.5   0      0.001  )
+    (2.5    0      0.001  )
+    (2.5    0.01   0.001  )
+    (-0.5   0.01   0.001  )
+);
+
+blocks
+(
+    hex (0 1 2 3 4 5 6 7) (600 1 1) simpleGrading (1 1 1)
+);
+
+edges
+(
+);
+
+boundary
+(
+    left
+    {
+        type patch;
+        faces
+        (
+            (0 4 7 3)
+        );
+    }
+    right
+    {
+        type patch;
+        faces
+        (
+            (2 6 5 1)
+        );
+    }
+    frontAndBack
+    {
+        type empty;
+        faces
+        (
+            (0 3 2 1)   // z = 0
+            (4 5 6 7)   // z = 0.001
+            (0 1 5 4)   // y = 0
+            (3 7 6 2)   // y = 0.01
+        );
+    }
+);
+
+mergePatchPairs
+(
+);
+
+// ************************************************************************* //

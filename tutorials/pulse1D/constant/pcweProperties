@@ -1,0 +1,40 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE tutorial: pulse1D                       |
+|  \\    /   O peration     | 1D Gaussian pulse, d'Alembert verification    |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      pcweProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Ambient state (verify with: psi exact solution = 0.5[g(x-1-t)+g(x-1+t)])
+c0              1;      // speed of sound [m/s]
+rho0            1;      // density [kg/m^3]
+
+// Time-step control (only used if controlDict adjustTimeStep true)
+maxAcousticCo   0.4;
+
+// Initial condition: Gaussian pulse centred at x = 1, zero psi_t
+initialisation
+{
+    type            gaussianPulse;
+    origin          (1 0.005 0.0005);
+    sigma           0.05;
+    amplitude       1;
+}
+
+// No source term: pure propagation of the initial pulse
+source
+{
+    type            none;
+}
+
+// ************************************************************************* //

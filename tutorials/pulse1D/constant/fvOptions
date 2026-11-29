@@ -1,0 +1,38 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE tutorial: pulse1D                       |
+|  \\    /   O peration     | Sponge layer flanking both ends of the line    |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      fvOptions;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+sponge
+{
+    type            pcweSponge;
+
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+
+    // Radial ramp from the domain centre (1, 0.005, 0.0005):
+    // sponge occupies |x-1| > 0.4, i.e. x < 0.6 and x > 1.4.
+    // Layer thickness 1.1 m ~ 3.7 pulse wavelengths -> interface
+    // reflections suppressed (PCWE_DEV.md section 4.6)
+    geometry        radial;
+    origin          (1 0.005 0.0005);
+    radius1         0.4;
+    radius2         1.5;
+    sigmaMax        10;         // [1/s]
+    profile         exponential;
+}
+
+// ************************************************************************* //

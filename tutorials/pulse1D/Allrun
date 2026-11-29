@@ -1,0 +1,20 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE tutorial: pulse1D
+# 1D Gaussian pulse -> d'Alembert verification (V2/V4) + reflection test (V1)
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+
+# pcweFoam on PATH and libPCWE.so findable (repo-local install)
+export PATH="$PWD/../../platforms/bin:$PATH"
+export LD_LIBRARY_PATH="$PWD/../../platforms/lib:$LD_LIBRARY_PATH"
+
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+runApplication blockMesh
+runApplication pcweFoam
+
+# Verification (L2 error vs d'Alembert at t=0.5, peak positions, reflection)
+python3 verify_pulse1D.py
+
+echo "pulse1D complete."

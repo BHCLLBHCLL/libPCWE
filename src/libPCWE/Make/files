@@ -1,0 +1,4 @@
+boundaryConditions/pcweAdvective/pcweAdvectiveFvPatchFields.C
+fvOptions/pcweSponge/pcweSponge.C
+
+LIB = $(FOAM_USER_LIBBIN)/libPCWE

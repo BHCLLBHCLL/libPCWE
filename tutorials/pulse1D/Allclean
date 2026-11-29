@@ -1,0 +1,11 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# Clean the pulse1D tutorial case
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+
+# Remove all time directories except "0"
+rm -rf 0.* [1-9]* [1-9]*.* postProcessing constant/polyMesh log.* processor*
+rm -rf 0/Cx 0/Cy 0/Cz 0/C 0/pa 0/source
+
+echo "pulse1D cleaned."

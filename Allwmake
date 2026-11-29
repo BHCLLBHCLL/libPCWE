@@ -1,0 +1,25 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE build script
+# Builds: src/libPCWE (libPCWE.so) then applications/solvers/pcweFoam
+# Usage:  ./Allwmake   (OpenFOAM-v2412 environment must be sourced)
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+set -e
+
+# Optionally install build products into the repository tree instead of
+# $WM_PROJECT_USER_DIR (useful for sandboxed/CI builds).
+# Set LIBPCWE_LOCAL_INSTALL=0 for a standard user-directory install.
+if [ "${LIBPCWE_LOCAL_INSTALL:-1}" = 1 ]
+then
+    export FOAM_USER_LIBBIN="$PWD/platforms/lib"
+    export FOAM_USER_APPBIN="$PWD/platforms/bin"
+    mkdir -p "$FOAM_USER_LIBBIN" "$FOAM_USER_APPBIN"
+fi
+
+wmake src/libPCWE
+wmake applications/solvers/pcweFoam
+
+echo "libPCWE build complete:"
+echo "  library : $FOAM_USER_LIBBIN/libPCWE.so"
+echo "  solver  : $FOAM_USER_APPBIN/pcweFoam"

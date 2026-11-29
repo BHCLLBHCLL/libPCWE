@@ -1,0 +1,43 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE tutorial: pulse1D                       |
+|  \\    /   O peration     | Acoustic scalar potential psi^a [m^2/s]        |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      psia;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 2 -1 0 0 0 0];
+
+// Overwritten by pcweProperties::initialisation (gaussianPulse)
+internalField   uniform 0;
+
+boundaryField
+{
+    left
+    {
+        // Non-reflecting boundary, wave speed w = c0 + u_n = 1 m/s
+        type            pcweAdvective;
+        c0              1;
+        value           uniform 0;
+    }
+    right
+    {
+        type            pcweAdvective;
+        c0              1;
+        value           uniform 0;
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+// ************************************************************************* //

@@ -1,0 +1,11 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE clean script
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+set -e
+
+wclean src/libPCWE
+wclean applications/solvers/pcweFoam
+
+echo "libPCWE cleaned."

@@ -1,0 +1,69 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: pcweFoam control dictionary           |
+|  \\    /   O peration     |                                                 |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     pcweFoam;
+
+libs            (libPCWE);
+
+startFrom       latestTime;
+stopAt          endTime;
+
+// Front reaches the sponge (r = 0.9) at t = 0.9 and the outer corners at
+// t = 1.41; run until the wave has left the domain
+endTime         2.5;
+
+// Fixed time step: dx = 10 mm, c0 = 1 m/s -> acoustic CFL = 0.4
+deltaT          0.004;
+adjustTimeStep  false;
+
+writeControl    timeStep;
+writeInterval  25;        // writes every 0.1 s (peak-ring speed check)
+
+writeFormat     ascii;
+writePrecision  8;
+
+timeFormat      general;
+timePrecision   6;
+
+runTimeModifiable true;
+
+functions
+{
+    writeCellCentres
+    {
+        // Cell centres as fields -> used by verify_pulse2D.py
+        type            writeCellCentres;
+        libs            ("libfieldFunctionObjects");
+        writeControl    writeTime;
+    }
+
+    probes
+    {
+        type            probes;
+        libs            ("libutilityFunctionObjects");
+        writeControl    timeStep;
+        writeInterval   1;
+        fields          (psia pa);
+        probeLocations
+        (
+            (0.5  0    0)   // radial monitor on the x-axis
+            (0.25 0    0)
+        );
+    }
+}
+
+// ************************************************************************* //

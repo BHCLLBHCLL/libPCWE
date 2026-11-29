@@ -1,0 +1,37 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE tutorial: pulse2D                       |
+|  \\    /   O peration     | 2D Gaussian pulse -> cylindrical wave         |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      pcweProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+c0              1;      // speed of sound [m/s]
+rho0            1;      // density [kg/m^3]
+
+maxAcousticCo   0.4;
+
+// Initial condition: 2D Gaussian pulse at the origin, zero psi_t
+initialisation
+{
+    type            gaussianPulse;
+    origin          (0 0 0);
+    sigma           0.05;
+    amplitude       1;
+}
+
+source
+{
+    type            none;
+}
+
+// ************************************************************************* //

@@ -1,0 +1,72 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: pcweFoam control dictionary           |
+|  \\    /   O peration     |                                                 |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     pcweFoam;
+
+// Library providing pcweAdvective / pcweSponge (loaded at runtime)
+libs            (libPCWE);
+
+startFrom       latestTime;
+stopAt          endTime;
+
+// Run long enough for both pulse halves to fully traverse the sponge
+// layers and exit (t_exit = 1.5 s at x = -0.5, 2.5); the residual echo
+// at the interior probes for t > 1.6 s measures V1 (reflection).
+endTime         3.0;
+
+// Fixed time step: dx = 5 mm, c0 = 1 m/s -> acoustic CFL = 0.4
+deltaT          0.002;
+adjustTimeStep  false;
+
+writeControl    timeStep;
+writeInterval   25;        // writes every 0.05 s (t = 0.25 used for L2 check)
+
+writeFormat     ascii;
+writePrecision  10;
+
+timeFormat      general;
+timePrecision   6;
+
+runTimeModifiable true;
+
+functions
+{
+    probes
+    {
+        type            probes;
+        libs            ("libutilityFunctionObjects");
+        writeControl    timeStep;
+        writeInterval   1;
+        fields          (psia pa);
+        probeLocations
+        (
+            (1.25 0.005 0.0005)   // right-going pulse at t = 0.25 (interior)
+            (0.75 0.005 0.0005)   // left-going pulse at t = 0.25 (interior)
+            (1.45 0.005 0.0005)   // sponge-entry monitor
+        );
+    }
+
+    writeCellCentres
+    {
+        // Cell centres as fields -> used by verify_pulse1D.py
+        type            writeCellCentres;
+        libs            ("libfieldFunctionObjects");
+        writeControl    writeTime;
+    }
+}
+
+// ************************************************************************* //

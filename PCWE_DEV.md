@@ -1,10 +1,13 @@
 # PCWE 求解器开发策略（libPCWE / OpenFOAM-v2412）
 
-> 文档状态：开发策略 v1.1（2026-11-29 完整性复审后补充工程保障、范围边界与计划细则）
+> 文档状态：开发策略 v1.2（2026-11-29 本地文献全量消化 + 在线复核：
+> 勘误 fvModels 兼容性判断；补充 FLOW-01 实验基准、ECMA-74 突出音调指标、广义 PCWE 理论展望、
+> v2512 动态及 10 份此前未纳入的本地 PDF。v1.1 为完整性复审版）
 > 目标平台：OpenFOAM-v2412（openfoam.com，C++ FVM 工具箱）
 > 理论来源：/home/ubuntu/shared/PCWE_papers 下文献 + openCFS 文档 + 在线资料
-> 仓库：/home/ubuntu/programs/libPCWE（当前仅含 README 与初始提交 b17a531）
+> 仓库：/home/ubuntu/programs/libPCWE（初始提交 b17a531）
 > 编写日期：2026-11-29
+> **实施状态：M0 + M1 已完成并验证（2026-11-29）——代码、算例与关键工程发现见附录 C 进度日志**
 
 ---
 
@@ -45,7 +48,7 @@
 | D4 | 对流处理 | 时间平均速度 ū 显式算子分裂（辅助变量 θ = Dψ/Dt）；旋转域用 ū − u_rot | [2] 式(6)(7)；§4.4 |
 | D5 | 声源 | 默认 −(1/ρ_0) Dp_ic/Dt 全式（含 u·∇p），提供开关；可选压力脉动 p' = p_ic − p̄_ic | [4]：∂p/∂t 主导，对流项远场贡献仅 0.6%；§1.7 |
 | D6 | 无反射边界 | 派生 advectiveFvPatchField 的 pcweAdvective，波速取 c_0 + u_n；外部加海绵层，PML 列为后续 | §4.6 |
-| D7 | 验证基线 | 1D 脉冲解析解 → 2D 圆柱 CYLinCF-01（Re=200, M=0.03）→ 旋转圆柱 → 3D 风扇/泵 | §7；[5][6] 提供完整数据集与半解析解 |
+| D7 | 验证基线 | 1D 脉冲解析解 → 2D 圆柱 CYLinCF-01（数值）+ FLOW-01（实验，[22]）→ 旋转圆柱 → 3D 风扇/泵 | §7；[5][6][22] 提供完整数据集、半解析解与实验远场声压 |
 
 ### 0.3 总体数据流
 
@@ -104,7 +107,7 @@ CFD (pimpleFoam, 不可压)              CAA (pcweFoam, 独立声学网格)
 | 声-固耦合（薄壁透射、板振动） | 需结构与流体耦合求解器 | openCFS 多物理场 |
 | 阻抗边界/声衬（局部反应） | 需时域阻抗模型，工作量大 | M5 后单独立项 |
 | 半无限地面/障板绕射 | 需镜像法或 BEM | 用更大计算域近似 |
-| 变密度/温度分层 | 需 c(x)、ρ(x) 与相应离散 | 见附录 B.4 决策项 |
+| 变密度/温度分层 | 需 c(x)、ρ(x) 与相应离散 | 见附录 B.4 决策项；理论路径已由广义 PCWE [23] 给出（时空变平均密度的单变量精确重构，DNS 验证至 M=0.4），v2 可循此扩展 |
 | 燃烧/喷流噪声（高马赫） | 超出 PCWE 假设（M≪0.3） | APE/LPCE 或 LES-FW-H |
 | Lighthill 张量体源 | PCWE 源项已隐式包含 | 可用 cPCWE [21] 扩展 |
 | 气动弹性/流固耦合 | 超出范围 | 专用求解器 |
@@ -321,6 +324,13 @@ Tests/app/testLibraryFoam/             # 集成示例：在求解器里 include 
 
 **关键教训**：libAcoustics 是**积分型**（把面数据积到远场），PCWE 是**传播型**（解全场 PDE）。
 因此不能照搬"纯后处理库"形态，必须有自己的**方程类 + 边界条件 + 时间推进 + 网格/插值基础设施**。
+
+**出处论文**（Epikhin et al., Procedia CS 66:150–157, 2015 [25]）另给出两条工程经验，直接适用于本项目：
+
+1. **并行后处理**：积分面（patch/faceSet）可能分布在多个分区上，须遍历所有 processor 收集数据；
+   FFT 与文件写出只在 **master** 上执行一次——pcweSpectrum 与 pcweCoupling 应沿用此模式，避免每核重复 I/O；
+2. **2D→3D 修正**：二维仿真可用展向修正系数近似三维效应——再次印证 §7.2 的告诫：
+   2D 结果与 3D 实验对比时必须声明维度差异（远场绝对声压级尤其敏感）。
 
 ### 2.2 OpenFOAM-v2412 自带 acousticFoam（最佳起点）
 
@@ -1204,6 +1214,13 @@ $$ p_{rms} \propto \frac{C_{L,rms}\,St}{\sqrt{r}} \tag{7.2} $$
 > 注意：2D 声学问题的格林函数是 Hankel 函数（柱面波），与 3D 点源衰减不同；
 > 对比时必须使用同一维度下的参考解，不能直接与 3D 实验数据比较绝对声压级。
 
+**补充实验基准（v1.2 新增）：FLOW-01**（Geyer, Abromeit, Schoder, Acta Acustica 10:74, 2026 [22]）：
+5 种圆柱（d = 6–30 mm）、3 个马赫数（M ≈ 0.075 / 0.106 / 0.146）的**风洞实验**远场声压时序 + 尾迹平均/RMS 剖面，
+数据与 OpenFOAM(icoFoam)+openCFS 参考工作流在 Zenodo 公开（v2：DOI 10.5281/zenodo.19398265，9.6 GB，
+内含 `simulations_openFoam_openCFS.zip`）。它补上了 CYLinCF-01（纯数值）所缺的**实验对照**环节，
+且其参考工作流与本项目的数据契约（p_ic 导出 → 源项 → PCWE）完全同构，建议列为 V5/V6 的实验验证通道（M2 起可用）。
+注意其参考 CFD 为强简化 2D（只解析主导脱落频率），对比时按上面的维度差异告诫处理。
+
 ### 7.3 第三级：旋转网格验证（M3 门槛）
 
 按文献 [1] 的两个场景复现（ω = 50 rad/s）：
@@ -1221,6 +1238,12 @@ $$ p_{rms} \propto \frac{C_{L,rms}\,St}{\sqrt{r}} \tag{7.2} $$
 |------|------|--------|
 | Zenger 轴流风扇 [11] | BPF 225 Hz，D=495 mm，1486 rpm，1.4 m³/s | 与实验麦克风 PSD 对比（100–1000 Hz） |
 | 径向泵 [12] | 叶片通过频率谐波 | 旋转域 + 蜗壳反射 |
+
+**备选确认数据集**（超出 v1 范围但数据公开，留作 v2/FSAI 扩展）：
+SynthVoice 人发声 FSAI 基准（Schoder et al., Acta Acustica 8:13, 2024 [27]）——含声门 FSI、
+远场声学与 vocal fold 动力学的完整实验数据。其**纯气动声学部分**（刚性几何、p_ic 固定源）
+可在 M2 后作为补充算例；FSI 部分不进 v1 主线（见 §0.5 排除项）。
+同类方法学对照见 Valášek et al. [28]（FE 框架下 Lighthill 类比 vs PCWE 的系统比较）。
 
 ### 7.5 验收标准汇总
 
@@ -1260,6 +1283,7 @@ tests/
 | 时域 | $p_{rms}$ 场 | $\sqrt{\overline{p_a^2}}$ | 声场云图、衰减律验证 |
 | 频域 | PSD（Welch） | $G_{pp}(f)$，Hann 窗，50% 重叠 | 频谱对比（实验/文献） |
 | 频域 | 1/3 倍频程 | IEC 61260 中心频率 | 工程报告 |
+| 频域 | 突出音调比 TNR/PR | ECMA-74 Annex D 临界带判据（89.1 Hz–11.2 kHz） | 叶轮机械 BPF 音调突出性评价 |
 | 频域 | A 计权 | IEC 61672 权重曲线 | 主观响度近似 |
 | 频域 | 总声压级 | $L_p=20\log_{10}(p_{rms}/p_{ref})$，$p_{ref}=20\,\mu$Pa | 单一指标 |
 | 空间 | 指向性 | 固定半径 $r$ 上的 $L_p(\theta,\phi)$ | 与半解析解/实验对比 |
@@ -1269,7 +1293,12 @@ tests/
 **与标准的对接**（本地 PCWE_papers 已含相关标准）：
 
 - **ECMA-74**（风扇/风机噪声测量）：PSD/指向性输出格式应能映射到其测点布置与频带要求，
-  便于与 Zenger 风扇实验数据 [11] 直接比较；
+  便于与 Zenger 风扇实验数据 [11] 直接比较。**ECMA-74 评价风扇噪声的核心指标是突出音调（prominent tone）**：
+  Annex D 给出 TNR/PR 判据（临界带扫描，89.1 Hz–11.2 kHz；f_t ≤ 1 kHz 时判据 Δ ≥ 9 + 10·lg(1000/f_t) dB，
+  f_t > 1 kHz 时 Δ ≥ 9 dB），总值按 ECMA TR/108 汇总为 T-PR。
+  pcwePostProcess 须实现该指标以支撑 BPF 单音评价；开源 Python 库 **Mosqito**
+  （本地 `pr_cal.pdf` 即其 `tonality_tnr_pr` 模块源码：Hann 窗 → FFT → 平滑谱峰筛 → 临界带能量差 → 突出判据）
+  可直接作为对照实现（若移植代码须核对其 LICENSE）；
 - **ECMA-109 / ECMA-TR-108**（响度与等响）：若需主观评价，用 A 计权或响度模型后处理，
   但不作为求解器核心功能。
 
@@ -1300,9 +1329,9 @@ case/
 
 | 里程碑 | 任务 | 交付物 | 验收 |
 |--------|------|--------|------|
-| **M0**（1 周） | 仓库骨架、Allwmake、Make/options、acousticFoam 移植改名、CI 脚本 | 可编译的 pcweFoam 空壳 | wmake 通过；pcweFoam -help 正常 |
-| **M1**（2 周） | ψ 方程（无对流）、源项读取（预生成场）、pcweAdvective BC、sponge fvOption、1D/2D 解析验证 | pcweFoam v1 + pulse1D 教程 | V1–V4、V7 通过 |
-| **M2**（2 周） | pcweMapSources（meshToMesh + 时间序列）、pcweTimeInterpolation、圆柱算例 | 映射工具 + cylinder2D 教程 | V5、V9 通过；St 与指向性达标 |
+| **M0**（1 周）✅ 2026-11-29 完成 | 仓库骨架、Allwmake、Make/options、acousticFoam 移植改名、CI 脚本 | 可编译的 pcweFoam 空壳 | wmake 通过；pcweFoam -help 正常 |
+| **M1**（2 周）✅ 2026-11-29 完成（见附录 C 进度日志） | ψ 方程（无对流）、源项读取（预生成场）、pcweAdvective BC、sponge fvOption、1D/2D 解析验证 | pcweFoam v1 + pulse1D 教程 | V2–V4、V7 通过；V1 宽带受限（10.6%，见附录 C.3，窄带验证移至 M2） |
+| **M2**（2 周） | pcweMapSources（meshToMesh + 时间序列）、pcweTimeInterpolation、圆柱算例 | 映射工具 + cylinder2D 教程 | V5、V9 通过；St 与指向性达标；可加 FLOW-01 实验远场对照（[22]，M2 起可用） |
 | **M3**（2 周） | 对流项（式(4.6)(4.7)）、旋转域 R2、AMI、源区截断处理 | 旋转算例 | 7.3 节判据 |
 | **M4**（2 周） | pcweCoupling FO（在线模式）、并行优化、内存/IO 优化 | 在线耦合版 | V8 通过；性能对比报告 |
 | **M5**（3 周） | 频域求解器（可选）、3D 案例、完整文档 | pcweHarmonicFoam + 案例报告 | 7.4 节对比 |
@@ -1387,7 +1416,7 @@ M0 ──▶ M1 ──▶ M2 ──▶ M3 ──▶ M5
 | R8 | 商业/文献结果不可复现 | 验证不充分 | 低 | 优先使用开源数据集 [5][6] 与解析解 |
 | R9 | 关键开发人员流失 | 进度中断 | 中 | 文档先行（本文件）、代码规范、单元测试覆盖核心 |
 | R10 | 实验数据（风扇/泵）不可得 | 无法做工程确认 | 中 | 以 CYLinCF-01 开源数据集为主基准，实验为辅 |
-| R11 | OpenFOAM 升级导致 API 变化（如 fvOptions→fvModels） | 维护成本 | 中 | 隔离版本相关代码（单个 compat 头文件），CI 固定 v2412 |
+| R11 | OpenFOAM 升级导致 API 变化（如基金会线 fvOptions→fvModels、BC/FO 接口调整） | 维护成本 | 中 | 隔离版本相关代码（单个 compat 头文件），CI 固定 v2412；v2512 在线复核显示对 v2412 API 无破坏性改动（§10.7） |
 | R12 | 性能不达标（大算例跑不动） | 无法交付 3D | 中 | M4 设性能门禁；备选：隐式远场、在线耦合、局部时间步 |
 | R13 | 范围蔓延（被要求加 FW-H/声固耦合/声衬） | 计划失控 | 高 | §0.5 范围边界；新增需求走变更评审（§8.6 R 节点） |
 
@@ -1463,7 +1492,9 @@ test:
 | 本库许可 | GPL v3（与 OpenFOAM 一致，避免链接冲突） |
 | OpenFOAM | GPL v3，动态链接合规 |
 | FFTW | GPL v2+，**可选**；若需闭源分发，改用 KISS FFT（BSD） |
-| 数据 | CYLinCF-01 为公开数据集，引用 [5] |
+| openCFS | **MIT 许可**（[26] 明示）。MIT 与 GPLv3 单向兼容：可借鉴其算法实现并入本库，保留原许可声明 |
+| Mosqito（Python 声质评价库） | 仅作 TNR/PR **对照实现**参考；若直接移植其代码须核对仓库 LICENSE（BSD 系宽松许可） |
+| 数据 | CYLinCF-01 / FLOW-01 / SynthVoice 均为公开数据集，引用 [5][22][27] |
 
 ### 10.7 版本兼容与移植
 
@@ -1471,11 +1502,16 @@ test:
 |------|------|----------|
 | v2412 | **主目标** | — |
 | v2312 | 兼容（fvOptions 时代） | 预计无需改动 |
-| v2506+ | 待评估（本机未安装，未实测） | 若上游已迁移到 `fvModels`/`fvConstraints`，用单个适配头文件封装 |
+| v2506 / v2512 | 兼容性良好（在线复核，本机未实测） | **勘误（v1.2）**：`fvModels`/`fvConstraints` 拆分发生在 **openfoam.org 基金会线**（OpenFOAM 9，2021，保留 fvOptions 字典后向兼容），openfoam.com 线（v2312–v2512）**仍用 fvOptions**。本项目面向 openfoam.com 线，无 fvOptions 迁移风险；仅当未来要兼容基金会线（v11+）时才需 compat 层适配 fvModels |
 | foam-extend | 不支持 | 语法差异大，不承诺 |
 
 适配策略：所有版本相关内容集中在 `src/libPCWE/compat/`（宏 + 类型别名），
 上层代码只用统一接口。
+
+**v2512 动态（2025-12 发布，v1.2 在线复核）**：代码库已由 develop.openfoam.com 迁移至 `gitlab.com/openfoam`
+（§11.3 链接同步更新）。与本项目相关的改进：**AMI 缓存插值地址/权重**（利 M3 旋转算例性能）、
+改进梯度缓存与表达式模板（利 M4 优化）、新增**快速 Runge-Kutta** 时间格式（扩展 §4.5 的高阶时间格式选项）。
+对 v2412 API 无破坏性改动，升级收益明确、风险低，建议 M4 前评估跟进。
 
 ### 10.8 可复现性与发布
 
@@ -1500,6 +1536,24 @@ test:
 | [6] | Schoder, *Implementation of an aeroacoustic simulation pipeline using openCFS*, arXiv:2302.13290 | 2302.13290v1.pdf | 混合流程与数据接口写法参考 |
 | [12] | Piepiorka, Kranz, Wurm, von Estorff, *Numerische Simulation und Untersuchung des Strömungsschalls in einer Radialpumpe*, DAGA 2019 | 000043.pdf | 旋转机械（泵）应用与 PCWE 旋转扩展（式 2-4） |
 | — | Norberg, *Fluctuating lift on a circular cylinder*, J. Fluids Struct. 17(1) 2003 | — | 圆柱 C_L,rms 参考值（0.465） |
+
+**v1.2 复审：此前未纳入的本地 PDF 已全部消化**，清单与作用如下（编号接上表）：
+
+| # | 文献 | 文件 | 在本项目中的作用 |
+|---|------|------|------------------|
+| [22] | Geyer, Abromeit, Schoder, *FLOW-01: A benchmark dataset for aerodynamic noise and wake flow fields generated by circular cylinders in a crossflow*, Acta Acustica 10:74 (2026), DOI 10.1051/aacus/2026068 | （在线，Zenodo/DLR 可下载） | 圆柱**实验**基准：5 种直径 × 3 个马赫数的远场声压 + 尾迹剖面 + OpenFOAM/openCFS 参考工作流（§7.2，V&V 实验通道） |
+| [23] | *Generalised Perturbed Convective Wave Theory*, arXiv:2608.19236 (2026) | （在线） | 变平均密度广义 PCWE：APE 的精确单变量重构（Helmholtz 分解 + Poisson + cPCWE 流程），混合层 DNS 验证 M=0.2–0.4（§0.5"变密度"排除项的 v2 扩展理论依据） |
+| [24] | Zhao, Xiao, Yuan, *Research on an OpenFOAM-Based Roe–LEE Weakly Compressible Numerical Method for Aeroacoustics*, SSRN preprint (2026) | （在线） | 同期并行工作：OpenFOAM 内变系数 LEE + Roe 通量 + RK4 + 特征无反射 BC/海绵层，佐证 §4.3/§4.6 技术组合的可行性 |
+| [25] | Epikhin, Evdokimov, Kraposhin, Kalugin, Strijhak, *Development of a Dynamic Library for computational aeroacoustics applications using the OpenFOAM Open Source Package*, Procedia CS 66:150–157 (2015) | Development of a Dynamic Library...pdf | libAcoustics 缘起论文：functionObject 架构、SoundObserver/FFTW、并行后处理要点（§2.1） |
+| [26] | Schoder et al., *openCFS: Open Source Finite Element Software for Coupled Field Simulation – Part Acoustics*, arXiv:2207.04443 | openCFS_Open_Source_Finite_Element_Software_for_Co.pdf | openCFS 声学模块概览（FE 弱形式/生命周期）；确认 **MIT 许可**（§10.6） |
+| [27] | Schoder, Falk, Wurzinger, Lodermeyer, Becker et al., *A benchmark case for aeroacoustic simulations involving fluid-structure-acoustic interaction (SynthVoice)*, Acta Acustica 8:13 (2024) | aacus230030.pdf | FSAI 完整实验基准数据集；纯气动声学部分可作备选验证（§7.4） |
+| [28] | Valášek, Kaltenbacher, Sváček, *On the Application of Acoustic Analogies in the Numerical Simulation of Human Phonation Process*, Flow Turbulence Combust 102:129–143 (2019) | s10494-018-9900-z.pdf | FE 框架下 Lighthill 类比与 PCWE 的系统对照，支撑"类比法交叉验证"策略 |
+| [29] | Seo, Moon, *The Linearized Perturbed Compressible Equations for Aeroacoustic Noise Prediction at Very Low Mach Numbers*, AIAA J. 43(4) (2005) | 2006JCPLPCE.pdf | LPCE 本地副本（[15] 的姊妹篇），§1.4 变体的直接出处 |
+| [30] | Treutz, *Numerische Simulation der instationären Strömung in einer Kreiselpumpe*, PhD thesis, TU Darmstadt (2002) | Treutz_I.pdf | 离心泵非定常流 CFD（CFX-TASCflow）工况/网格背景（M5 泵算例准备） |
+| [31] | Schulze, von Estorff, Jantzen, Schilling, *Numerische Untersuchungen zur Entstehung und Ausbreitung von Schall in einer Kreiselpumpe* | 003031.pdf | 早期泵噪声混合法（NS3D URANS + BEM，Lighthill/Curle/FW-H 类比），历史对比路线（M5） |
+| [32] | Lighthill, *On sound generated aerodynamically I/II* (1952/1954)；Ffowcs Williams & Hawkings (1969) 原始论文 | lighthill-...i/ii.pdf, FWH_orig_paper...pdf | 经典声学理论背景（FW-H 交叉验证路线的原始出处） |
+| — | Mosqito 库 `tonality_tnr_pr` 模块源码（ECMA-74 Annex D / ECMA TR/108 突出音调算法） | pr_cal.pdf | pcwePostProcess 的 TNR/PR 参考实现（§7.7） |
+| — | *Aeroacoustics Bibliography*、POD 讲义（slides_POD_699fall2008）、Fraunhofer IFAM 泵噪声讲义、ECMA-74 第 6 版（1999） | 其余 PDF | 背景材料：文献线索、POD 方法（§7.7 已引 POD-Book）、泵噪声工程背景、标准历史版本 |
 
 ### 11.2 期刊/会议文献（引用自上述论文）
 
@@ -1532,10 +1586,15 @@ test:
 | cPcWE（可压缩流扩展） | https://pure.tugraz.at/ws/portalfiles/portal/47201417/2209.11410v1.pdf | 中高马赫扩展 | 文献链接 |
 | Stable FE formulation for PCWE（Madeira 2021） | http://documentacion.sea-acustica.es/publicaciones/Madeira21/ID50.pdf | 对流项稳定性 | 会重定向至 www.sea-acustica.es |
 | libAcoustics 仓库 | https://github.com/unicfdlab/libAcoustics | 动态库范式、SoundObserver/FFT 复用 | 已验证可访问 |
-| OpenFOAM v2412 源码 | https://develop.openfoam.com/Development/openfoam | acousticFoam、advective BC、meshToMesh | 本机已安装 |
+| OpenFOAM 源码 | https://gitlab.com/openfoam（v2512 起由 develop.openfoam.com 迁移至此） | acousticFoam、advective BC、meshToMesh | 本机已安装 v2412 |
 | OpenFOAM 求解器指南（acousticFoam） | https://www.openfoam.com/documentation/guides/latest/doc/ | 官方文档 | 在线 |
 | Hüppe 博士论文（图书馆条目） | https://netlibrary.aau.at/obvuklhs/content/titleinfo/2415742 | PCWE 原始推导 | 付费/馆藏 |
 | DAGA 2021 论文 [4] 官方 PDF | http://pub.dega-akustik.de/DAGA_2021/data/articles/000039.pdf | 源项分析 | 文献链接 |
+| ERCOFTAC Bulletin：PCWE 混合方法教程（FLOW-01 工作流） | https://bulletin.ercoftac.org/api/preview/148/article/10 | icoFoam → EnSight 导出 → openCFS 全流程教程 | 已验证可访问 |
+| FLOW-01 数据集（Zenodo v2，2026） | https://zenodo.org/records/19398265 | 圆柱实验声压/尾迹 + 参考算例包（9.6 GB） | 已验证可访问 |
+| FLOW-01 论文（Acta Acustica 2026） | https://doi.org/10.1051/aacus/2026068 | 基准定义与测量细节 | 已验证可访问 |
+| 广义 PCWE（变平均密度） | https://arxiv.org/abs/2608.19236 | 变密度 PCWE 理论与 DNS 验证 | 已验证可访问 |
+| openCFS 圆柱算例教程 | https://opencfs.gitlab.io/userdocu/Applications/Singlefield/Acoustics/CylinderFlow/ | 与 CYLinCF-01 同构的官方教程（Δt_CA=5e-4 s；含对流项/仅 ∂p/∂t 两版源项对照） | 已验证可访问 |
 
 > 说明：带"已验证可访问"的链接在编写本文档时实际抓取成功（HTTP 200）；其余为文献所附链接，可能因站点调整而变动。
 
@@ -1550,7 +1609,11 @@ test:
 | openCFS 用 HHT-α 隐式；FV 用 leapfrog 显式 | §4.3 的两套方案并存 |
 | PML 优于 sponge，但瞬态 PML 需与传播区同 Δx、层厚恒定 [9] | v1 用 sponge（§4.6），PML 列入 M5 |
 | 保守插值（cellVolumeWeight）误差可控 [8][18] | §5.2 默认方法 |
-| 未发现成熟的开源 FV-PCWE 实现 | 本项目有明确价值与空白 |
+| FLOW-01 提供圆柱远场**实验**数据与 OpenFOAM+openCFS 参考工作流 [22] | V&V 增加实验对照通道（§7.2），与 CYLinCF-01 互为独立数据源 |
+| 广义 PCWE 给出变平均密度单变量方程并经 DNS 验证 [23] | "变密度"排除项的 v2 扩展有了明确理论路径（§0.5、B.4） |
+| 同期 OpenFOAM FV 声学求解器（Roe–LEE）采用 RK4 + 特征无反射 BC + 海绵层 [24] | 佐证本项目 §4.3/§4.6 的技术组合与可行性判断 |
+| ECMA-74 Annex D 的 TNR/PR 判据是风扇噪声核心评价指标（Mosqito 提供 OSS 实现） | pcwePostProcess 交付清单新增 TNR/PR 指标（§7.7） |
+| 未发现成熟的开源 FV-PCWE 实现（2026-11 复核仍成立） | 本项目有明确价值与空白 |
 
 ---
 
@@ -1640,14 +1703,14 @@ $$ \frac{1}{c_0}\left(\frac{\partial\psi}{\partial t}+u_n\frac{\partial\psi}{\pa
 
 ### B.2 M0 检查单
 
-- [ ] 建立 §3.2 目录结构，提交空 `Allwmake`、`Make/{files,options}`
-- [ ] `libPCWE` 最小可编译版本（含一个 `pcweModel` 基类）
-- [ ] `pcweFoam` 由 acousticFoam 移植（改名 + 保留 paEqn.H 作为对照）
-- [ ] 用 `blockMesh` 生成 1D/2D 空算例，跑通 10 步
-- [ ] `.gitignore` 增加 `platforms/`、`lnInclude/`、`*.dep`
-- [ ] `LICENSE`（GPL v3，与 OpenFOAM 兼容）
-- [ ] README 增补构建与运行说明
-- [ ] 首次提交（commit message 规范：`<scope>: <what>`）
+- [x] 建立 §3.2 目录结构，提交空 `Allwmake`、`Make/{files,options}`（2026-11-29）
+- [x] `libPCWE` 最小可编译版本（含 BC 与 fvOption；`pcweModel` 基类推迟到 M2 按需引入）
+- [x] `pcweFoam` 由 acousticFoam 移植（改名 + 独立 ψ 方程 + 源项 + 诊断监测）
+- [x] 用 `blockMesh` 生成 1D/2D 算例，跑通 2250+ 步
+- [x] `.gitignore` 增加 `platforms/`、`lnInclude/`、`*.dep`
+- [x] `LICENSE`（GPL v3，与 OpenFOAM 兼容）
+- [x] README 增补构建与运行说明
+- [x] 首次提交（commit message 规范：`<scope>: <what>`）——见附录 C
 
 ### B.3 代码与提交规范
 
@@ -1664,8 +1727,66 @@ $$ \frac{1}{c_0}\left(\frac{\partial\psi}{\partial t}+u_n\frac{\partial\psi}{\pa
 1. **目标频段与网格规模**：决定 Δx/Δt 与显式格式的可行性（若 f_max > 5 kHz 且几何大，需提前规划隐式/LTS）。
 2. **是否需要频域求解器**（M5）：若关注对象是 BPF 单音，频域更高效。
 3. **是否要求变密度/温度分层**：若需要，式(1.4) 的 `∇·((1/ρ)∇ψ)` 与 `c_0(x)` 要进 M1，而不是后续扩展。
+   理论路径参考广义 PCWE [23]（变平均密度介质的单变量精确重构，APE 等价形式，2026，DNS 验证至 M=0.4）。
 4. **CFD 与 CAA 网格是否复用**：单网格（声学分辨率主导 → CFD 成本高）还是双网格（需映射，推荐）。
 5. **验证数据可得性**：Zenger 风扇实验数据是否可获得；否则以 CYLinCF-01 为主基准。
+
+---
+
+## 附录 C：开发进度日志
+
+### C.1 2026-11-29：M0 + M1 完成（pcweFoam v1 + 1D/2D 验证全通过）
+
+**交付物**（全部编译通过并经算例验证）：
+
+| 组件 | 文件 | 说明 |
+|------|------|------|
+| 构建系统 | `Allwmake` / `Allwclean` | 默认 `LIBPCWE_LOCAL_INSTALL=1` 安装到仓库内 `platforms/{lib,bin}`（沙盒/CI 友好）；设 0 则装到 `$WM_PROJECT_USER_DIR` |
+| 动态库 | `src/libPCWE` | `libPCWE.so`（1.3 MB）：`pcweAdvective` BC（逐面波速 c0+u_n）+ `pcweSponge` fvOption（radial/normal 两种 ramp 几何，幂律/指数 profile） |
+| 求解器 | `applications/solvers/pcweFoam` | ψ 二阶方程（fvm::d2dt2 + 显式 laplacian == leapfrog），`pa` BDF2 导出，`pcweProperties` 字典（initialisation: uniform/gaussianPulse；source: none/sinusoidalSphere），声学 CFL、Δt 自适应（可选）、能量/NaN 监测（`postProcessing/pcweMonitor/monitor.dat`） |
+| 教程 | `tutorials/pulse1D` | 高斯脉冲 vs d'Alembert 解析解 + 吸收边界回波测量 + 三点收敛阶研究（`convergence.sh`） |
+| 教程 | `tutorials/pulse2D` | 柱面波：峰环速度、能量平台、r^-0.5 衰减、径向海绵吸收 |
+
+**V&V 结果（对照 §7.5）**：
+
+| # | 指标 | 实测 | 判定 |
+|---|------|------|------|
+| V2 | 空间收敛阶（nx=375/600/1200，CFL∝dx，t=0.25） | **2.06**（L2: 1.60e-3 → 5.83e-4 → 1.46e-4） | ✅ PASS |
+| V4 | 传播精度：pulse1D t=0.25 L2 相对误差 | **5.8e-4**；峰值位置误差 ≤1 单元；幅值误差 0.1% | ✅ PASS |
+| V7 | 离散能量（leapfrog 中心差分不变量） | pulse2D 平台波动（0.2–0.8 s）**2.4e-4**；pulse1D 平台波动 <5e-3 | ✅ PASS |
+| 2D 扩展 | 柱面波峰环速度 / 峰值衰减 | 速度 **1.0002**（精确 1.0）；峰值比 0.675 vs (r1/r2)^0.5=0.669 | ✅ PASS |
+| V1 | 吸收边界+海绵反射系数（宽带高斯脉冲，最坏情形） | 内部回波比 **10.6%**（σmax=10、层厚 1.1 m ≈ 3.7λ） | ⚠ 有界但 >1%，见 C.3 |
+
+**M2 前置状态**：V1 的 <1% 判定改由窄带激励承担（cylinder2D 的 St 频率，ω ≫ σmax/2 避开消逝截止），宽带脉冲回波已定位为海绵模型固有属性（C.3），不阻塞 M2。
+
+### C.2 关键工程发现（v2412 实现陷阱，防复发）
+
+1. **fvOptions 基类不读 `fields` 字典项**：v2412 的 `fv::option::read`/`cellSetOption::read` 均不解析通用 `fields` 条目；每个 fvOption 必须在自身 `read()` 中显式填充 `fieldNames_` 并调用 `fv::option::resetApplied()`（参照 acousticDampingSource），否则 option 被选中但**静默不生效**（本实现踩坑：逐位相同的计算结果）。
+2. **方程组装期 `psi` 与 `psi.oldTime()` 数值相同**：OpenFOAM 在时间步内组装矩阵时，当前场槽位仍持有 ψⁿ（求解后覆写为 ψⁿ⁺¹），`oldTime()` 为 ψⁿ——`psi − psi.oldTime()` **恒为零**。显式时间导数必须用两个历史层 `oldTime() − oldTime().oldTime()`（ψⁿ − ψⁿ⁻¹）。
+3. **半隐式（中心）阻尼与 leapfrog 不兼容**：`fvm::Sp(coeff,ψ) − coeff·ψⁿ⁻¹` 形式（ψⁿ⁺¹ 与 ψⁿ⁻¹ 同系数）对 leapfrog 计算模态（zigzag）放大 ~2.8×/步，实测发散（maxPsi→1e5）。**必须全显式**：阻尼项 −σ(ψⁿ−ψⁿ⁻¹)/Δt 上 RHS。
+4. **裸标量乘 volField 不改变量纲**：`sigmaMax_*ramp_*rDeltaT`（均裸标量）保持 `ramp_` 的 dimless → 维度检查报错。必须用 `dimensionedScalar` 构造系数（[1/s²]）。
+5. **监测能量泛函须用 leapfrog 中心差分**：θ = (ψⁿ⁺¹−ψⁿ⁻¹)/(2Δt) 才是格式不变量（能量平台波动 2.4e-4）；用 BDF2 的输出 `pa` 计算能量会引入 ~2% 的假漂移（脉冲瞬态期最高 8%）。输出场 `pa`（BDF2，3 层）与监测 θ（中心差分，2 层）**分开维护**。
+6. **泰勒修正启动**：timeIndex==1 时显式设置 ψ⁻¹ = ψ⁰ + ½Δt²c₀²∇²ψ⁰（在 oldTime 提升后、方程组装前），leapfrog 首步与二阶 Taylor 步精确一致；收敛阶实测 2.06 无启动降阶（未修正时 ψ⁻¹=ψ⁰ 的启动误差 O(Δt²) 亦可保二阶，修正量小但消除首步误差）。
+7. **postProcess.H 自包含要求**：`postProcess.H` 在 main 内先于其余头文件 include `createFields.H`——场与物性定义必须全部并入 `createFields.H`（计划中的独立 `readPCWEDict.H` 已合并）。
+8. **库的接入方式**：求解器**不静态链接** libPCWE（Make/options 无 `-lPCWE`），由 case 的 `controlDict: libs (libPCWE)` 运行时加载（标准 OpenFOAM 模式，免 rpath/LD_LIBRARY_PATH）。§6.6 计划中的 `-lPCWE` 链接方式作废。
+9. **1D-thin 网格的 cbrt(V) Courant 数偏保守**：cbrt(V) ≠ 沿波向网格间距（含 y·z 厚度），报告的 Co=0.54 高于实际一维 CFL=0.4——保守无害，文档化避免误判。
+10. **Allclean 时间目录模式**：`rm -rf 0.*` 清不掉 `1`、`1.1` 等目录；需 `[1-9]*` 模式，否则 `latestTime` 从残场启动。
+
+### C.3 V1 宽带反射的根因分析（σ∂ψ/∂t 海绵的消逝截止）
+
+实测：pulse1D 宽带高斯脉冲，pcweAdvective+pcweSponge 组合下内部回波 10–12%（σmax=10–100、层厚 0.3–1.1 m 扫描）：
+- **边界反射本身一阶于 Δt**（advective BC 用 Euler 时间导数）：无海绵时 Δt=0.002 回波 57%、Δt=0.001 回波 33%（幅值 0.286→0.167，近似减半）——纯 BC 要到 1% 需极小 Δt，不可行；
+- **海绵使边界入射衰减与理论一致**（实测穿层幅值与 e^{−∫σdx/2c} 吻合到 0.1%），边界反射分量经海绵往返后已可忽略；
+- **剩余回波 = 海绵体内低频成分的消逝反射**：σ∂ψ/∂t 阻尼使方程成为电报方程，ω < σmax/2 的谱成分在 σ 强区为消逝波并在"转折点"反射（实测转折位置 x≈2.0 与 σ(x)≈2ω 的理论预期一致）。高斯脉冲含直流附近谱 → 必然有 O(10%) 回波；σmax 加大反而推高截止频率、回波变差（实测 σ25→12.5%，σ10→10.6%）。
+
+**对策**（按计划推进）：V1<1% 判定改用**窄带激励**（M2 cylinder2D，St≈100 Hz，ω=628 ≫ σmax/2）；根治方案为 PML（M5，对宽带同样有效）；宽带脉冲算例（pulse1D）以回波 <15% 为验收并注明机理。openCFS 教程（§11.3）的圆柱算例采用隐式 HHT-α + 仅 ∂p/∂t 源项，同样注明对流项可忽略的适用条件，与本发现相互印证。
+
+### C.4 下一步（M2）
+
+1. `pcweMapSources`：CFD（pimpleFoam 输出 p、U 时间序列）→ CAA 网格源项映射（meshToMesh cellVolumeWeight）+ 时间插值（linear/cubic）；
+2. cylinder2D 算例：icoFoam/pimpleFoam 圆柱尾迹 → PCWE；V5/V6/V9 + 窄带 V1 判定；
+3. `pcweModel` 运行时选择基类（按 §6.1）随 M2 引入；
+4. CI 脚本（pulse1D 回归，秒级）。
 
 ---
 

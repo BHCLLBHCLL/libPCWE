@@ -1,0 +1,19 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE tutorial: pulse2D
+# 2D Gaussian pulse -> cylindrical wave; wavefront-speed, energy and
+# sponge-absorption checks
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+
+export PATH="$PWD/../../platforms/bin:$PATH"
+export LD_LIBRARY_PATH="$PWD/../../platforms/lib:$LD_LIBRARY_PATH"
+
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+runApplication blockMesh
+runApplication pcweFoam
+
+python3 verify_pulse2D.py
+
+echo "pulse2D complete."

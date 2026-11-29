@@ -1,0 +1,36 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE tutorial: pulse2D                       |
+|  \\    /   O peration     | Radial sponge layer around the outer boundary  |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      fvOptions;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+sponge
+{
+    type            pcweSponge;
+
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+
+    // Damping for r > 0.9, reaching full strength at r = 1.5
+    // (the diagonal of the square domain reaches r = 1.41)
+    geometry        radial;
+    origin          (0 0 0);
+    radius1         0.9;
+    radius2         1.5;
+    sigmaMax        10;         // [1/s]
+    profile         exponential;
+}
+
+// ************************************************************************* //
