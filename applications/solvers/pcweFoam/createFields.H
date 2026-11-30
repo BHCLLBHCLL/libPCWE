@@ -239,6 +239,64 @@ volScalarField theta
     dimensionedScalar("theta", dimArea/sqr(dimTime), Zero)
 );
 
+// ---------------------------------------------------------------------
+// Optional mean-flow velocity for the convective correction (D1)
+//   D/Dt = d/dt + Ubar.grad
+//   D2psi/Dt2 = d2psi/dt2 + 2 Ubar.grad(dpsi/dt) + Ubar.grad(Ubar.grad(psi))
+// Ubar is read when 0/Ubar (or <time>/Ubar) exists; otherwise the solver
+// runs the static-medium form.
+// ---------------------------------------------------------------------
+autoPtr<volVectorField> UbarPtr;
+{
+    IOobject UbarHeader
+    (
+        "Ubar",
+        runTime.timeName(),
+        mesh,
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE,
+        false
+    );
+
+    if (UbarHeader.typeHeaderOk<volVectorField>(true))
+    {
+        UbarPtr.reset(new volVectorField(UbarHeader, mesh));
+        Info<< "Convective correction: reading mean velocity Ubar"
+            << " (max |Ubar| = " << gMax(mag(UbarPtr().primitiveField()))
+            << " m/s)" << endl;
+    }
+    else
+    {
+        Info<< "Convective correction: no Ubar field -> static medium"
+            << endl;
+    }
+}
+
+volVectorField UbarZero
+(
+    IOobject
+    (
+        "UbarZero", runTime.timeName(), mesh,
+        IOobject::NO_READ, IOobject::NO_WRITE, false
+    ),
+    mesh,
+    dimensionedVector("UbarZero", dimVelocity, Zero)
+);
+
+const volVectorField& Ubar = UbarPtr.valid() ? UbarPtr() : UbarZero;
+
+// Explicit convective correction (zero when Ubar is absent)
+volScalarField convCorrection
+(
+    IOobject
+    (
+        "convCorrection", runTime.timeName(), mesh,
+        IOobject::NO_READ, IOobject::NO_WRITE, false
+    ),
+    mesh,
+    dimensionedScalar("convCorrection", dimArea/pow3(dimTime), Zero)
+);
+
 #include "pmlFields.H"
 
 #include "createFvOptions.H"

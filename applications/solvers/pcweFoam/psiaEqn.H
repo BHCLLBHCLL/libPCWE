@@ -77,6 +77,16 @@ if (usePML)
 }
 else
 {
+    // Convective correction for a steady mean flow (PCWE_DEV.md 4.4):
+    //   C = 2 Ubar.grad(dpsi/dt) + Ubar.grad(Ubar.grad(psi))
+    //
+    // The matrix is assembled FIRST: constructing fvm::d2dt2 triggers the
+    // (lazy) old-time store, so afterwards
+    //     psia.oldTime()          == psi^n
+    //     psia.oldTime().oldTime() == psi^(n-1)
+    // and the centred time derivative is (oldTime - oldTime.oldTime)/dt.
+    // Calling fvc::ddt() before the matrix construction returns zero,
+    // because the store has already copied the current value into old.
     fvScalarMatrix psiaEqn
     (
         fvm::d2dt2(psia)
@@ -84,6 +94,26 @@ else
      ==
         source + fvOptions.d2dt2(psia)
     );
+
+    if (UbarPtr.valid())
+    {
+        const volScalarField& psiN = psia.oldTime();
+        const volScalarField& psiNm1 = psia.oldTime().oldTime();
+
+        const volScalarField dpsidt
+        (
+            "dpsidt",
+            (psiN - psiNm1)/runTime.deltaT()
+        );
+
+        const volScalarField gradPsi("gradPsi", Ubar & fvc::grad(psia));
+
+        convCorrection =
+            2.0*(Ubar & fvc::grad(dpsidt))
+          + (Ubar & fvc::grad(gradPsi));
+
+        psiaEqn += convCorrection;
+    }
 
     psiaEqn.solve();
 }

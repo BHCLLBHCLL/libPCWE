@@ -215,6 +215,71 @@ sys.exit(0 if abs(ratio - 1) < 0.20 else 1)
 PY
 fi
 
+
+# ==========================================================================
+say "T6  convective correction (uniform mean flow)"
+c="$W/conv"
+prepare "$c"
+cat > "$c/0/Ubar" <<'EOF'
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    object      Ubar;
+}
+dimensions      [0 1 -1 0 0 0 0];
+internalField   uniform (0.3 0 0);
+boundaryField
+{
+    left         { type zeroGradient; }
+    right        { type zeroGradient; }
+    frontAndBack { type empty; }
+}
+EOF
+python3 - "$c" <<'PY'
+import re, sys
+case = sys.argv[1]
+p = case + '/system/controlDict'
+s = open(p).read()
+s = re.sub(r'endTime\s+[0-9.]+;', 'endTime         0.30;', s, count=1)
+s = re.sub(r'writeControl\s+\w+;', 'writeControl    runTime;', s, count=1)
+s = re.sub(r'writeInterval\s+[0-9.]+;', 'writeInterval   0.3;', s, count=1)
+open(p, 'w').write(s)
+# pulse back to the domain centre
+p = case + '/constant/pcweProperties'
+s = open(p).read()
+s = s.replace('origin          (-0.2 0.005 0.0005)', 'origin          (1 0.005 0.0005)')
+open(p, 'w').write(s)
+PY
+if ! run_case "$c"; then
+    fail "conv: solver failed"
+else
+    python3 - "$c" <<'PY' && pass "conv: pulses at c0+/-u (0.790/1.390)" || fail "conv: pulse centroids wrong"
+import sys
+import numpy as np
+lines = open(sys.argv[1] + '/0.3/psia').read().splitlines()
+i = [k for k, l in enumerate(lines) if l.startswith('internalField')][0]
+n = int(lines[i+1].strip())
+vals = []
+for l in lines[i+2:]:
+    if l.strip() in ('(', ')'):
+        continue
+    if len(vals) == n:
+        break
+    vals.append(float(l))
+psi = np.array(vals)
+x = -0.5 + (np.arange(n) + 0.5)*0.005
+w = psi**2
+r = x > 1.0
+l = x < 1.0
+cr = (x[r]*w[r]).sum()/w[r].sum()
+cl = (x[l]*w[l]).sum()/w[l].sum()
+print("    centroids: right=%.4f (1.3900)  left=%.4f (0.7900)" % (cr, cl))
+sys.exit(0 if abs(cr - 1.39) < 0.01 and abs(cl - 0.79) < 0.01 else 1)
+PY
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
