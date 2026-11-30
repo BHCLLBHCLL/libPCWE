@@ -38,6 +38,7 @@ volScalarField Xnew
     2.0*X - Xold
   + dt2S*sqr(c0)*lapX
   - sigmaX*dtS*(X - Xold)
+  + dt2S*source          // volumetric source enters the total field
 );
 
 volScalarField Ynew
