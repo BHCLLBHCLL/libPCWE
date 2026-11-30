@@ -1,16 +1,49 @@
-# Build artefacts
+# ---------------------------------------------------------------------------
+# libPCWE .gitignore
+# Rules are ordered: build artefacts, OpenFOAM runtime output, misc.
+# ---------------------------------------------------------------------------
+
+# --- Build artefacts -------------------------------------------------------
 platforms/
 lnInclude/
 *.o
+*.a
 *.so
 *.dep
 **/Make/linux*/
+**/Make/darwin*/
 
-# OpenFOAM case runtime output
+# --- OpenFOAM runtime output ----------------------------------------------
+# Time directories (<time>/U, <time>/psia, ...).  Keep 0/ (initial
+# conditions) under version control; 0.orig/ and 0.09/... stay ignored.
 [0-9]*/
 !0/
-[1-9]*.*.[0-9]/
+# Decomposed cases
+processor*/
+# Generated meshes (blockMesh / snappyHexMesh / cfMesh)
+polyMesh/
+# Solver and post-processing output
 postProcessing/
-constant/polyMesh/
+acousticData/
+constant/sourceData/
+# Logs and archives
 log.*
+*.log
 *.gz
+*.zip
+*.7z
+*.tar
+
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.pyc
+
+# --- Editors / agent tooling ----------------------------------------------
+.claude/
+.cursor/
+.DS_Store
+*.swp
+*~
+*.bak
+*.bak[0-9]*
+*.orig
