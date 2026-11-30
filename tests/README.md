@@ -8,6 +8,7 @@
 | T2 | sponge layer, geometry `radial` | E/E0 < 0.6 |
 | T3 | sponge disabled | E/E0 > 0.9 |
 | T4 | source requested beyond the last snapshot | `outOfRange error` aborts and prints the available window; `hold` completes |
+| T5 | sponge decay rate | E/E0 at t = 0.5 s within 20% of exp(-sigma t) |
 
 Each test works on a temporary copy of `tutorials/pulse1D`, so the repository is
 never modified. The OpenFOAM environment and a built libPCWE are required:

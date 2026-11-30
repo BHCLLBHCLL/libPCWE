@@ -159,6 +159,62 @@ sed -i 's/outOfRange      error;/outOfRange      hold;/' "$c/constant/pcweProper
 rc=$?
 [ $rc -eq 0 ] && pass "hold policy runs to completion" || fail "hold policy failed (rc=$rc)"
 
+
+# ==========================================================================
+say "T5  sponge decay rate vs exp(-sigma t)"
+c="$W/decay"
+prepare "$c"
+cat > "$c/constant/fvOptions" <<'EOF'
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fvOptions;
+}
+sponge
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        radial;
+    origin          (1 0.005 0.0005);
+    radius1         0.0;
+    radius2         0.01;
+    sigmaMax        2;
+    profile         linear;
+}
+EOF
+python3 - "$c" <<'PY'
+import re, sys
+case = sys.argv[1]
+p = case + '/system/controlDict'
+s = open(p).read()
+s = re.sub(r'endTime\s+[0-9.]+;', 'endTime         0.50;', s, count=1)
+open(p, 'w').write(s)
+# keep the pulse away from the absorbing boundaries for 0.5 s
+p = case + '/constant/pcweProperties'
+s = open(p).read()
+s = s.replace('origin          (-0.2 0.005 0.0005)', 'origin          (1 0.005 0.0005)')
+open(p, 'w').write(s)
+PY
+if ! run_case "$c"; then
+    fail "decay: solver failed"
+else
+    python3 - "$c" <<'PY' && pass "decay E/E0 matches exp(-sigma t) within 20%" || fail "decay E/E0 deviates > 20% from exp(-sigma t)"
+import math, sys
+import numpy as np
+d = np.loadtxt(sys.argv[1] + '/postProcessing/pcweMonitor/monitor.dat')
+t, r = d[:, 0], d[:, 4]
+i = int(np.argmin(abs(t - 0.5)))
+theory = math.exp(-2.0*t[i])
+ratio = r[i]/theory
+print("    t=%.2f  measured=%.4f  theory=%.4f  ratio=%.3f" % (t[i], r[i], theory, ratio))
+sys.exit(0 if abs(ratio - 1) < 0.20 else 1)
+PY
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
