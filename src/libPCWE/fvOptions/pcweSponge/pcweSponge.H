@@ -157,6 +157,9 @@ class pcweSponge
         //- Profile type name
         word profile_;
 
+        //- Time index at which the ramp was last rebuilt (moving meshes)
+        label rampTimeIndex_;
+
 
 protected:
 

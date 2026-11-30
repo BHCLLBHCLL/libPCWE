@@ -1,0 +1,170 @@
+#!/bin/bash
+#------------------------------------------------------------------------------
+# libPCWE regression tests
+#
+#  T1  sponge, geometry normal  : must damp (E/E0 < 0.6)
+#  T2  sponge, geometry radial  : must damp (E/E0 < 0.6)
+#  T3  sponge disabled          : must conserve (E/E0 > 0.9)
+#  T4  source out-of-range      : "error" must abort, "hold" must run
+#
+# Usage:  source $WM_PROJECT_DIR/etc/bashrc && ./tests/runPcweTests.sh
+#------------------------------------------------------------------------------
+set -u
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+TUT="$ROOT/tutorials/pulse1D"
+
+if [ -z "${WM_PROJECT_DIR:-}" ]; then
+    echo "ERROR: source the OpenFOAM environment first" >&2
+    exit 2
+fi
+if [ ! -d "$TUT" ]; then
+    echo "ERROR: tutorial not found: $TUT" >&2
+    exit 2
+fi
+
+export PATH="$ROOT/platforms/bin:${PATH}"
+export LD_LIBRARY_PATH="$ROOT/platforms/lib:${LD_LIBRARY_PATH:-}"
+
+W=$(mktemp -d /tmp/pcwe_tests.XXXXXX) || exit 2
+trap 'rm -rf "$W"' EXIT
+FAIL=0
+
+say()  { printf '%s\n' "$*"; }
+pass() { printf '  PASS  %s\n' "$*"; }
+fail() { printf '  FAIL  %s\n' "$*"; FAIL=$((FAIL+1)); }
+
+# --- prepare a copy of the pulse1D tutorial --------------------------------
+prepare()   # $1 = case dir
+{
+    cp -r "$TUT" "$1"
+    find "$1" -maxdepth 1 -type d -name '[0-9]*' ! -name '0' -exec rm -rf {} + 2>/dev/null
+    rm -rf "$1/postProcessing" "$1"/log.*
+    python3 - "$1" <<'PY'
+import re, sys
+case = sys.argv[1]
+p = case + '/system/controlDict'
+s = open(p).read()
+s = re.sub(r'endTime\s+[0-9.]+;', 'endTime         0.10;', s, count=1)
+s = re.sub(r'writeControl\s+\w+;', 'writeControl    runTime;', s, count=1)
+s = re.sub(r'writeInterval\s+[0-9.]+;', 'writeInterval   0.01;', s, count=1)
+open(p, 'w').write(s)
+p = case + '/constant/pcweProperties'
+s = open(p).read()
+s = s.replace('origin          (1 0.005 0.0005)', 'origin          (-0.2 0.005 0.0005)')
+open(p, 'w').write(s)
+PY
+}
+
+sponge_dict()   # $1 = file, $2 = yes|no, $3 = geometry
+{
+    cat > "$1" <<EOF
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fvOptions;
+}
+sponge
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          $2;
+    fields          (psia);
+    geometry        $3;
+    patch           left;
+    thickness       0.5;
+    origin          (1 0.005 0.0005);
+    radius1         0.5;
+    radius2         1.4;
+    sigmaMax        20;
+    profile         linear;
+}
+EOF
+}
+
+run_case()   # $1 = case dir
+{
+    ( cd "$1" && blockMesh >log.blockMesh 2>&1 && pcweFoam >log.pcweFoam 2>&1 )
+}
+
+last_ratio()   # $1 = case dir
+{
+    awk 'NR>1 {r=$5} END {print (r == "" ? "nan" : r)}' \
+        "$1/postProcessing/pcweMonitor/monitor.dat" 2>/dev/null
+}
+
+# ==========================================================================
+say "T1/T2/T3  sponge geometry (pulse inside the layer, 0.1 s)"
+for variant in "none no normal" "normal yes normal" "radial yes radial"; do
+    set -- $variant
+    name=$1; active=$2; geom=$3
+    c="$W/sponge_$name"
+    prepare "$c"
+    sponge_dict "$c/constant/fvOptions" "$active" "$geom"
+    if ! run_case "$c"; then
+        fail "$name: solver failed (see $c/log.pcweFoam)"
+        continue
+    fi
+    r=$(last_ratio "$c")
+    case "$name" in
+        none)   awk -v r="$r" 'BEGIN{exit !(r > 0.9)}'  && pass "none   E/E0=$r (>0.9)" || fail "none   E/E0=$r (expected >0.9)" ;;
+        normal) awk -v r="$r" 'BEGIN{exit !(r < 0.6)}'  && pass "normal E/E0=$r (<0.6)" || fail "normal E/E0=$r (expected <0.6, sponge inert?)" ;;
+        radial) awk -v r="$r" 'BEGIN{exit !(r < 0.6)}'  && pass "radial E/E0=$r (<0.6)" || fail "radial E/E0=$r (expected <0.6)" ;;
+    esac
+done
+
+# ==========================================================================
+say "T4  source out-of-range guard"
+c="$W/oor"
+prepare "$c"
+mkdir -p "$c/0.05" "$c/0.06"
+for t in 0.05 0.06; do
+    sed -e 's/object      psia;/object      pcweSource;/' \
+        -e 's/dimensions      \[0 2 -1 0 0 0 0\];/dimensions      [0 2 -3 0 0 0 0];/' \
+        "$c/0/psia" > "$c/$t/pcweSource"
+done
+cp "$c/0/psia" "$c/0.05/psia"
+python3 - "$c" <<'PY'
+import re, sys
+case = sys.argv[1]
+p = case + '/constant/pcweProperties'
+s = open(p).read()
+s = re.sub(r'source\s*\{[^}]*\}', '''source
+{
+    type            field;
+    timeDirs        true;
+    interpolation   linear;
+    outOfRange      error;
+}''', s, count=1)
+open(p, 'w').write(s)
+p = case + '/system/controlDict'
+s = open(p).read()
+s = re.sub(r'startFrom\s+\w+;', 'startFrom       startTime;\nstartTime       0.05;', s, count=1)
+s = re.sub(r'startTime\s+[0-9.]+;', 'startTime       0.05;', s)
+s = re.sub(r'endTime\s+[0-9.]+;', 'endTime         0.10;', s, count=1)
+open(p, 'w').write(s)
+PY
+( cd "$c" && pcweFoam >log.oor 2>&1 )
+rc=$?
+if [ $rc -ne 0 ] && grep -q "exceeds the last source snapshot" "$c/log.oor"; then
+    pass "error policy aborts with source-window message"
+else
+    fail "error policy did not abort as expected (rc=$rc)"
+fi
+sed -i 's/outOfRange      error;/outOfRange      hold;/' "$c/constant/pcweProperties"
+( cd "$c" && pcweFoam >log.hold 2>&1 )
+rc=$?
+[ $rc -eq 0 ] && pass "hold policy runs to completion" || fail "hold policy failed (rc=$rc)"
+
+# ==========================================================================
+say ""
+if [ $FAIL -eq 0 ]; then
+    say "RESULT: PASS (all libPCWE regression tests)"
+    exit 0
+else
+    say "RESULT: FAIL ($FAIL test(s))"
+    exit 1
+fi

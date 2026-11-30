@@ -121,6 +121,12 @@ if (sourceType == "field")
         sourceDict.getOrDefault<word>("interpolation", "cubic")
     );
 
+    // Behaviour past the last mapped snapshot (C2 review item)
+    const word sourceOutOfRange
+    (
+        sourceDict.getOrDefault<word>("outOfRange", "error")
+    );
+
     sourceInterp.reset
     (
         new pcweTimeInterpolation
@@ -129,9 +135,33 @@ if (sourceType == "field")
             sourceDir,
             "pcweSource",
             sourceOrder,
-            sourceTimeDirs
+            sourceTimeDirs,
+            sourceOutOfRange
         )
     );
+
+    // The requested end time must lie inside the mapped source window
+    // unless clamping was requested explicitly
+    if (sourceOutOfRange == "error")
+    {
+        const scalar tEnd(runTime.endTime().value());
+        const scalar tSrcLast(sourceInterp->tLast());
+        const scalar tol(0.5*runTime.deltaTValue());
+
+        if (tEnd > tSrcLast + tol)
+        {
+            FatalErrorInFunction
+                << "endTime = " << tEnd
+                << " s exceeds the last source snapshot at " << tSrcLast
+                << " s." << nl
+                << "Available source window: [" << sourceInterp->tFirst()
+                << ", " << tSrcLast << "] s." << nl
+                << "Shorten endTime, map more snapshots, or set" << nl
+                << "    outOfRange  hold;   // or zero" << nl
+                << "in pcweProperties::source to accept a clamped source."
+                << exit(FatalError);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------

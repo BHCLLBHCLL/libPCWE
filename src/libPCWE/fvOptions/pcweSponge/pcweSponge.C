@@ -71,7 +71,7 @@ void Foam::fv::pcweSponge::setRamp()
             }
         }
     }
-    else // NORMAL: distance from patch plane along patch normal
+    else // NORMAL: distance from the patch plane along its outward normal
     {
         const auto& pbm = mesh_.boundaryMesh();
         if (pbm.findIndex(patchName_) < 0)
@@ -82,22 +82,61 @@ void Foam::fv::pcweSponge::setRamp()
         }
         const polyPatch& pp = pbm[patchName_];
 
-        // Reference point and outward normal from the (first) patch face
-        const vector areaN = pp.faceAreas()[0];
-        const vector n = areaN/mag(areaN);   // outward-pointing
-        const point xref = pp.faceCentres()[0];
+        // Area-weighted plane of the patch (planar-patch assumption).
+        // NOTE boundary faceAreas() point OUT of the domain, so the
+        // signed distance n.(C - xref) is NEGATIVE for interior cells.
+        const vectorField& Sf = pp.faceAreas();
+        const vectorField& Cfp = pp.faceCentres();
 
-        // Cell coordinate measured from the patch plane:
-        //   s = 0 at the patch, s = -thickness at inner ramp start
+        vector n(Zero);
+        point xref(Zero);
+        scalar Atot(0);
+
+        forAll(Sf, i)
+        {
+            n += Sf[i];
+            xref += mag(Sf[i])*Cfp[i];
+            Atot += mag(Sf[i]);
+        }
+
+        if (Atot <= VSMALL || mag(n) <= VSMALL)
+        {
+            FatalIOErrorInFunction(dict_)
+                << "Degenerate patch " << patchName_
+                << " (zero area or zero net normal)"
+                << exit(FatalIOError);
+        }
+
+        n /= mag(n);
+        xref /= Atot;
+
+        // Planarity check: strongly curved patches must use the radial
+        // geometry instead (this branch assumes a single plane)
+        scalar maxDev(0);
+        forAll(Cfp, i)
+        {
+            maxDev = max(maxDev, mag(n & (Cfp[i] - xref)));
+        }
+
+        if (maxDev > 0.05*thickness_)
+        {
+            WarningInFunction
+                << "Patch " << patchName_ << " deviates " << maxDev
+                << " m from its area-weighted plane; the normal sponge"
+                << " layer is an approximation. Use geometry radial for"
+                << " strongly curved patches." << endl;
+        }
+
+        // S signed distance (negative inside); ramp 0 at the inner edge
+        // (|d| = thickness) up to 1 at the patch (d = 0)
         forAll(cells_, i)
         {
             const label celli = cells_[i];
-            const scalar d = n & (Cf[celli] - xref); // >= 0 inside domain
+            const scalar d = n & (Cf[celli] - xref);
 
-            if (d >= 0 && d < thickness_)
+            if (d < 0 && d > -thickness_)
             {
-                // 0 at inner edge -> 1 at the patch
-                const scalar s = 1.0 - d/thickness_;
+                const scalar s = 1.0 + d/thickness_;
                 ramp_[celli] = pow(s, nRamp_);
             }
         }
@@ -134,7 +173,8 @@ Foam::fv::pcweSponge::pcweSponge
     patchName_(word::null),
     thickness_(0),
     nRamp_(2),
-    profile_("quadratic")
+    profile_("quadratic"),
+    rampTimeIndex_(-1)
 {
     read(dict);
 }
@@ -222,6 +262,18 @@ void Foam::fv::pcweSponge::addSup
 )
 {
     const volScalarField& psi = eqn.psi();
+
+    // Moving meshes: the layer geometry follows the mesh, so rebuild the
+    // ramp once per time step when the mesh is changing (C9)
+    if
+    (
+        mesh_.changing()
+     && rampTimeIndex_ != mesh_.time().timeIndex()
+    )
+    {
+        setRamp();
+        rampTimeIndex_ = mesh_.time().timeIndex();
+    }
 
     // sigma/deltaT with proper dimensions [1/s^2]
     // (raw scalars would leave ramp_ dimensionless -> dimension error)

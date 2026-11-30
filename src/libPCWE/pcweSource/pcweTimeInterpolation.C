@@ -231,7 +231,8 @@ Foam::pcweTimeInterpolation::pcweTimeInterpolation
     const fileName& dataDir,
     const word& fieldName,
     const word& orderName,
-    const bool useCaseTimeDirs
+    const bool useCaseTimeDirs,
+    const word& outOfRangeName
 )
 :
     mesh_(mesh),
@@ -239,8 +240,21 @@ Foam::pcweTimeInterpolation::pcweTimeInterpolation
     fieldName_(fieldName),
     order_(CUBIC),
     useCaseTimeDirs_(useCaseTimeDirs),
-    dims_(dimless)
+    dims_(dimless),
+    outOfRange_("error")
 {
+    if (outOfRangeName == "error" || outOfRangeName == "hold" || outOfRangeName == "zero")
+    {
+        outOfRange_ = outOfRangeName;
+    }
+    else
+    {
+        FatalErrorInFunction
+            << "Unknown outOfRange policy " << outOfRangeName
+            << ". Valid entries: error, hold, zero"
+            << exit(FatalError);
+    }
+
     if (orderName == "linear")
     {
         order_ = LINEAR;
@@ -311,7 +325,29 @@ const volScalarField& Foam::pcweTimeInterpolation::value(const scalar t) const
         return res;
     }
 
-    // Hold the last snapshot past the end of the data.
+    // Past the last snapshot: policy-controlled (C2 in the 2026-11-30 review)
+    if (t > times_.last() + SMALL)
+    {
+        if (outOfRange_ == "error")
+        {
+            FatalErrorInFunction
+                << "Requested source time " << t << " s is beyond the last"
+                << " snapshot (" << times_.last() << " s)." << nl
+                << "Available source window: [" << times_.first()
+                << ", " << times_.last() << "] s." << nl
+                << "Either shorten endTime or set" << nl
+                << "    outOfRange  hold;   // or zero" << nl
+                << "in the 'source' sub-dictionary of pcweProperties"
+                << exit(FatalError);
+        }
+        else if (outOfRange_ == "zero")
+        {
+            res == dimensionedScalar(fieldName_, dims_, Zero);
+            return res;
+        }
+        // "hold": clamp to the last snapshot below
+    }
+
     const scalar tc = min(t, times_.last());
 
     const_cast<pcweTimeInterpolation&>(*this).selectWindow(tc);

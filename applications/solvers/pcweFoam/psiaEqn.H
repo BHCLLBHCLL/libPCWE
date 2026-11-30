@@ -3,6 +3,31 @@ if (sourceType == "field")
 {
     // Mapped snapshots + Lagrange time interpolation (M2)
     source == sourceInterp->value(runTime.timeOutputValue());
+
+    // Cosine start-up ramp (C8 review item): fade the source in over
+    // 'rampTime' seconds starting at the first snapshot, which suppresses
+    // the step-on transient that otherwise dominates the first few ms.
+    const scalar rampT(max(sourceRamp, scalar(0)));
+
+    if (rampT > 0)
+    {
+        const scalar tau
+        (
+            (runTime.value() - sourceInterp->tFirst())/rampT
+        );
+
+        if (tau < 1)
+        {
+            const scalar f
+            (
+                (tau <= 0)
+              ? 0
+              : 0.5*(1 - Foam::cos(constant::mathematical::pi*tau))
+            );
+
+            source *= f;
+        }
+    }
 }
 else if (sourceType == "sinusoidalSphere")
 {

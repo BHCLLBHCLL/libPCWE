@@ -133,6 +133,9 @@ private:
         //- Dimensions of the loaded field (taken from the first snapshot)
         dimensionSet dims_;
 
+        //- Behaviour past the last snapshot: error | hold | zero
+        word outOfRange_;
+
 
     // Private Member Functions
 
@@ -166,7 +169,8 @@ public:
             const fileName& dataDir,
             const word& fieldName,
             const word& orderName = "cubic",
-            const bool useCaseTimeDirs = false
+            const bool useCaseTimeDirs = false,
+            const word& outOfRange = "error"
         );
 
 
@@ -197,6 +201,12 @@ public:
         const scalarList& times() const
         {
             return times_;
+        }
+
+        //- Behaviour past the last snapshot
+        const word& outOfRange() const
+        {
+            return outOfRange_;
         }
 
         //- Interpolated field at time t (const access to internal storage)
