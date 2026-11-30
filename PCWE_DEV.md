@@ -29,6 +29,7 @@
 - [13. 修复计划](#13-修复计划2026-11-30)
 - [14. PML 设计](#14-pml-设计批次-d22026-11-30)
 - [15. 待完善项](#15-待完善项backlog2026-12-01)
+- [16. 在线耦合改造计划](#16-在线耦合改造计划insitu算一步流场算一步声场)
 - [附录 A：推导细节](#附录-a推导细节)
 - [附录 B：环境核对与 M0 实施检查单](#附录-b环境核对与-m0-实施检查单)
 
@@ -2490,6 +2491,174 @@ D²ψ/Dt² = ∂²ψ/∂t² + 2ū·∇(∂ψ/∂t) + ū·∇(ū·∇ψ)
 **注意**：算例的 `source { type none; }` —— 这次验证的是"空跑"路径（齐次场、无源）。
 真实噪声计算前必须先跑 `pcweMapSources <CFD case>` 生成 0.09–0.1 的 `pcweSource` 快照，
 再把 `source` 改为 `field`；求解器启动时会校验 `endTime ≤ 源区间`。
+
+---
+
+
+## 16. 在线耦合改造计划（in-situ：算一步流场→算一步声场）
+
+### 16.0 目标与约束
+
+**目标**：`/home/ubuntu/shared/openfoam_fanonly_steady_noise_pcwe` 必须**独立运行**——
+同一次求解进程里先推进流场（pimpleFoam），再用**刚刚算出的**流场结果推进声场（PCWE），
+不读取任何外部 CFD 结果文件。
+
+**约束（实测数据）**
+
+| 项 | CFD 网格 | 声学网格（现有 pcwe 算例）|
+|----|----------|---------------------------|
+| 单元数 | 3 069 898 | 2 100 000 |
+| 包围盒 | 0.54 × 0.28 × 0.51 m | 0.60 × 0.84 × 0.90 m |
+| 最小单元 | 6.8×10⁻⁵ m（转子间隙）| 6×10⁻³ m |
+| 最大单元 | 8.7×10⁻³ m | 6×10⁻³ m |
+| 运动 | 动网格（rotatingMotion）| 静态 |
+| 主麦位置 | **在 CFD 域外**（y=0.457 > 0.141）| 在域内 |
+
+**由约束直接推出的结论**
+
+1. **不能"同一网格上算声场"**：主麦在 CFD 域外，远场结果无法获得；
+2. **CFD 网格无法承受声学时间步**：按 dx=6.8e-5、CFL 0.4 则 Δt ≤ 7.9×10⁻⁸ s，
+   流场 Δt = 1×10⁻⁵ s → 每步需 **127 个声学子步**，不可行；
+3. 因此必须是**同一进程、两套网格**（CFD 网格 + 声学网格），每步做内存内的
+   `meshToMesh` 映射——这正是 libAcoustics 的架构，也是本计划推荐方案。
+
+### 16.1 方案对比
+
+| 方案 | 描述 | 结论 |
+|------|------|------|
+| A. 单进程双网格（推荐）| 一个算例含 CFD 网格 + 声学网格；每个流场步算源→映射→声学推进（子循环）| 满足"独立运行 + 远场"，与现有 libPCWE 复用度最高 |
+| B. 单网格近场 | 只在 CFD 网格上算声场（排除转子区）| 只能给 r ≲ 0.14 m 的近场，**不满足主麦需求** |
+| C. 合并求解器 | 把 pimpleFoam 与 PCWE 写进一个 solver | 时间步控制最直接，但维护成本高；可与 A 结合（A 的函数对象 + 可选合并）|
+| D. 外部耦合（preCICE/socket）| 两个进程实时通信 | 引入新依赖，暂不考虑 |
+
+**推荐 A**，实现形态是**函数对象** `pcweInSitu`（挂在 pimpleFoam 的 `functions` 里），
+因为它不动 pimpleFoam 代码、复用 libPCWE、且与 libAcoustics 的使用方式一致。
+
+### 16.2 代码结构改造
+
+#### 16.2.1 抽取声学核心（第一步，纯重构）
+
+把 `pcweFoam.C` 里的声学推进逻辑抽成库类 `pcweSolver`（`src/libPCWE/pcweSolver/`）：
+
+```
+class pcweSolver
+{
+    fvMesh& mesh_;                 // acoustic mesh
+    volScalarField psia_, pa_;     // + source
+    ...
+public:
+    pcweSolver(const fvMesh&, const dictionary&);
+    void setSource(const volScalarField& S);   // per flow step
+    void advance(const scalar dtFlow);         // 内部按声学 CFL 子循环
+    void write();                              // observers / fields
+};
+```
+
+- 复用现有组件：`pcweAdvective`、`pcweSponge`、`pcweMonitor`、观察点采样；
+- `pcweFoam` 改为薄壳（读文件源 → `pcweSolver::setSource` → `advance`），保证离线路径不回归；
+- 回归测试 T1–T6 必须继续通过（等价性验证）。
+
+#### 16.2.2 新增函数对象 `pcweInSitu`（`src/libPCWE/functionObjects/pcweInSitu/`）
+
+```
+class pcweInSitu : public functionObject
+{
+    const fvMesh& cfdMesh_;        // 主网格
+    autoPtr<fvMesh> acMeshPtr_;    // 声学网格（second mesh）
+    autoPtr<pcweSolver> solver_;   // 声学核心
+    autoPtr<meshToMesh> map_;      // CFD -> acoustic，静态部分只建一次
+    volScalarField pOld_;          // p^{n-1}
+    ...
+    bool execute() override;       // 每个流场步调用
+};
+```
+
+关键点：
+
+1. **第二套网格的创建**：`constant/acoustic/polyMesh` + `IOobject("acoustic", ..., "acoustic", runTime)`，
+   用 `fvMesh` 的 region 构造（同 chtMultiRegionFoam 的做法）；
+2. **映射只建一次**：只映射 CFD 网格的**静止单元区**（cellZone `stationary` 或排除转子 cellZone），
+   这样 `meshToMesh` 的 addressing 不随转子旋转失效；
+   转子区的贡献要么单独处理（每步重建映射，代价高），要么用 FWH 面源（算例已有 `fwhControl`）；
+3. **源计算**（见 16.3）；
+4. **时间推进**：`execute()` 内按 `nSub = ceil(dtFlow/dtAcousticMax)` 子循环；
+5. **输出**：观察点（主麦在声学网格上）+ 声压频谱，写 `postProcessing/pcwe`。
+
+#### 16.2.3 算例改造（`openfoam_fanonly_steady_noise_pcwe`）
+
+现有算例是"扁平化"的纯声学网格（无转子、无流场），必须重建为**自带流场的完整算例**：
+
+| 需要加入 | 来源 | 说明 |
+|----------|------|------|
+| 0/U, 0/p, 0/k, 0/nut, 0/omega | CFD 算例 | 流场初场 |
+| constant/dynamicMeshDict、cellZones、faceZones、pointZones、sets | CFD 算例 | 转子动网格 + AMI |
+| constant/transportProperties、turbulenceProperties | CFD 算例 | 层流 |
+| system/fvSchemes、fvSolution（流场部分）| CFD 算例 | 与声学条目合并 |
+| system/fwhControl | CFD 算例 | 可选：转子面源 |
+| **constant/acoustic/polyMesh** | 现有声学网格 | 第二套网格（0.6×0.84×0.9，2.1 M）|
+| constant/acoustic/pcweProperties、fvOptions | 现有声学配置 | 海绵/边界 |
+| system/controlDict → `functions { pcweInSitu {...} }` | 新增 | 挂载函数对象 |
+
+**注意**：CFD 网格与声学网格的坐标系必须一致（同一原点/单位）。
+
+### 16.3 源项计算（流场侧）
+
+PCWE 源：`S = −(1/ρ₀) Dp/Dt`，不可压 pimpleFoam 输出的是运动学压力 p [m²/s²]，
+则 `S = −Dp/Dt`（ρ₀ 抵消）。
+
+**动网格修正**（转子区必须）：
+
+```
+Dp/Dt = ∂p/∂t|_x + u·∇p
+∂p/∂t|_x = (p^n − p^{n−1})/Δt − u_mesh·∇p
+⇒ S = −[ (p^n − p^{n−1})/Δt + (u − u_mesh)·∇p ]
+```
+
+- `u_mesh` 从动网格求解器取（`mesh.motion()` / `meshPhi`）；
+- 静止区 `u_mesh = 0`，退化为 `−(∂p/∂t + u·∇p)`；
+- 时间离散用与 PCWE 一致的一阶/二阶格式（建议与流场 ddt 格式对齐）。
+
+### 16.4 时间推进与子循环
+
+| 参数 | 值 |
+|------|-----|
+| 流场 Δt | 1×10⁻⁵ s（pimpleFoam 可调）|
+| 声学网格 Δt（CFL 0.4，Δx 6 mm）| ≈7×10⁻⁶ s |
+| 子循环数 | `nSub = ceil(Δt_flow/Δt_ac) ≈ 2` |
+| 每步源 | 线性插值于两个流场步之间（`S(τ) = S^n + (S^n − S^{n−1})·τ/Δt`）|
+
+### 16.5 实施阶段与验收
+
+| 阶段 | 内容 | 验收 |
+|------|------|------|
+| P0 | 修复 3D 有源路径异常（观察点 ~1e-190，与源幅值无关）| 3D 解析源跑出 O(1) 声压 |
+| P1 | 抽取 `pcweSolver`，`pcweFoam` 改薄壳 | T1–T6 全 PASS，离线结果逐位一致 |
+| P2 | `pcweInSitu` 最小版：第二套网格 + 静态映射 + 子循环 | 1D/2D 解析算例与离线结果误差 < 1% |
+| P3 | 源项动网格修正 + 转子区处理 | 风扇算例近场/远场频谱与 FWH 对比，BPF 幅值误差 < 2 dB |
+| P4 | 算例改造（自带流场）| `Allrun` 一条命令完成 0→0.1 s 流场+声场 |
+| P5 | 性能与输出优化 | 单步开销增加 ≤ 2×；10 ms 声学输出 < 50 GB |
+
+### 16.6 风险
+
+| 风险 | 影响 | 缓解 |
+|------|------|------|
+| 转子区映射失效（网格每步运动）| 源丢失/误差 | 只映射静止区 + FWH 面源处理转子；或每步重建映射（贵）|
+| 双网格内存 | 3.07 M + 2.1 M ≈ 5.2 M 单元 | 48 核 × ~1.2 GB/rank 可承受 |
+| 子循环成本 | 声学步 ≈ 流场步的 1–2 倍 | 声学网格粗（6 mm），单步便宜 |
+| 动网格源项符号错误 | 频谱整体偏差 | 解析算例（旋转偶极子）标定 |
+| 大输出量 | 1000 帧 × 2.1 M | 只写观察点 + 稀疏场（每 0.5 ms 一帧）|
+
+### 16.7 工作量估计
+
+| 阶段 | 人日 |
+|------|------|
+| P0 | 1–2 |
+| P1 | 3 |
+| P2 | 5 |
+| P3 | 5 |
+| P4 | 2 |
+| P5 | 2 |
+| **合计** | **≈18–19 人日** |
 
 ---
 
