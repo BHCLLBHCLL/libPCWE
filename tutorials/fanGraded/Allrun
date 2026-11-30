@@ -1,0 +1,25 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE tutorial: fanGraded
+#   graded acoustic mesh for the laptop-fan case:
+#     25 mm base (2.0 m cube)  ->  12.5 mm (1.5 m box)
+#                              ->   6.25 mm (0.7 m box)
+#                              ->   3.125 mm (0.32 m box)
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+runApplication blockMesh
+
+for lvl in L1 L2 L3
+do
+    # sets are re-created against the current mesh before every pass
+    runApplication topoSet -dict system/topoSetDict
+    runApplication refineMesh -dict "system/refineMeshDict.$lvl" -overwrite
+done
+
+runApplication checkMesh -allGeometry
+
+echo
+echo "Mesh summary:"
+grep -E "cells:" log.checkMesh | tail -1

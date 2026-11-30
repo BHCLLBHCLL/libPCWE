@@ -1,0 +1,87 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| libPCWE: graded fan mesh - sponge layers on the six outer patches        |
+|                                                                          |
+| sigmaMax/(2*pi) = 637 Hz < 0.3*f_min (f_min ~ 2 kHz): the low-frequency  |
+| content is not reflected at the layer interface.  A single sponge cannot |
+| absorb 0-20 kHz (see PCWE_DEV.md section 4.9) - PML is the long-term     |
+| solution, this layer removes the bulk of the outgoing energy.            |
+\*---------------------------------------------------------------------------*/
+FoamFile { version 2.0; format ascii; class dictionary; object fvOptions; }
+
+spongeXMin
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        normal;
+    patch           xMin;
+    thickness       0.30;
+    sigmaMax        4000;
+    profile         quadratic;
+}
+
+spongeXMax
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        normal;
+    patch           xMax;
+    thickness       0.30;
+    sigmaMax        4000;
+    profile         quadratic;
+}
+
+spongeYMin
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        normal;
+    patch           yMin;
+    thickness       0.30;
+    sigmaMax        4000;
+    profile         quadratic;
+}
+
+spongeYMax
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        normal;
+    patch           yMax;
+    thickness       0.30;
+    sigmaMax        4000;
+    profile         quadratic;
+}
+
+spongeZMin
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        normal;
+    patch           zMin;
+    thickness       0.30;
+    sigmaMax        4000;
+    profile         quadratic;
+}
+
+spongeZMax
+{
+    type            pcweSponge;
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+    geometry        normal;
+    patch           zMax;
+    thickness       0.30;
+    sigmaMax        4000;
+    profile         quadratic;
+}

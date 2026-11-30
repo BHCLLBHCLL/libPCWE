@@ -1,0 +1,31 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| libPCWE: graded fan mesh - acoustic properties                           |
+\*---------------------------------------------------------------------------*/
+FoamFile { version 2.0; format ascii; class dictionary; object pcweProperties; }
+
+c0              343;
+rho0            1.206;
+maxAcousticCo   0.4;
+fMax            20000;      // band of interest: 0-20 kHz (see README)
+monitorInterval 10;
+
+initialisation
+{
+    type            none;
+}
+
+// Template: mapping output is read with source { type field; ... }
+source
+{
+    type            none;
+}
+
+acousticDataDir "acousticData";
+
+observers
+{
+    // original far-field microphone of the benchmark (r = 0.60 m)
+    mic_noise  { position (0.00062 0.457 0.451); }
+    // near-field observer inside the 3.125 mm core (r = 0.20 m)
+    mic_near   { position (0.0500 0.1500 0.1500); }
+}

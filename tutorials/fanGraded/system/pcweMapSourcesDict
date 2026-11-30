@@ -1,0 +1,8 @@
+FoamFile { version 2.0; format ascii; class dictionary; object pcweMapSourcesDict; }
+rho0 1.206;
+startTime 0.09;
+endTime 0.1;
+includeConvective false;
+writeToTimeDirs true;
+meshUpdateInterval 25;
+checkInterval 100;

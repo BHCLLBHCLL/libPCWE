@@ -1,0 +1,21 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| libPCWE: graded fan mesh - acoustic potential                            |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      psia;
+}
+dimensions      [0 2 -1 0 0 0 0];
+internalField   uniform 0;
+boundaryField
+{
+    xMin { type pcweAdvective; c0 343; value uniform 0; }
+    xMax { type pcweAdvective; c0 343; value uniform 0; }
+    yMin { type pcweAdvective; c0 343; value uniform 0; }
+    yMax { type pcweAdvective; c0 343; value uniform 0; }
+    zMin { type pcweAdvective; c0 343; value uniform 0; }
+    zMax { type pcweAdvective; c0 343; value uniform 0; }
+}

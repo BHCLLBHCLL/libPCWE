@@ -1,0 +1,23 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| libPCWE: graded fan mesh - propagation test control                      |
+\*---------------------------------------------------------------------------*/
+FoamFile { version 2.0; format ascii; class dictionary; object controlDict; }
+
+application     pcweFoam;
+libs            (libPCWE);
+
+startFrom       startTime;
+startTime       0;
+stopAt          endTime;
+endTime         7e-5;
+
+deltaT          3.5e-6;     // CFL ~0.4 on the 3.125 mm cells
+adjustTimeStep  false;
+
+writeControl    runTime;
+writeInterval   5e-4;
+writeFormat     binary;
+writePrecision  8;
+timeFormat      general;
+timePrecision   8;
+runTimeModifiable true;
