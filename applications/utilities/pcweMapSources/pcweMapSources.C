@@ -51,6 +51,9 @@ Description
     cell).
 
     Output modes:
+    - writeUbar true (default): the time-averaged velocity over the
+      mapping window is written as <startTime>/Ubar for pcweFoam's
+      convective correction (PCWE_DEV.md 4.4)
     - writeToTimeDirs true (default): snapshots are written as case
       time directories <targetCase>/<time>/source, which decomposePar
       distributes for parallel pcweFoam (source.timeDirs true).
@@ -207,6 +210,13 @@ int main(int argc, char *argv[])
     (
         mapDict.getOrDefault<bool>("writeToTimeDirs", true)
     );
+
+    // Time-averaged mean flow written as <startTime>/Ubar for the
+    // convective correction of pcweFoam (PCWE_DEV.md 4.4 / D1).
+    // The target time name is captured BEFORE the loop advances runTime.
+    const bool writeUbar(mapDict.getOrDefault<bool>("writeUbar", true));
+    const word ubarTimeName(runTime.timeName());
+    const scalar ubarTimeValue(runTime.value());
     const fileName writeDirName
     (
         mapDict.getOrDefault<fileName>("writeDir", "constant/sourceData")
@@ -426,6 +436,18 @@ int main(int argc, char *argv[])
     autoPtr<volScalarField> pPrev1;
     autoPtr<volScalarField> pPrev2;
 
+    volVectorField Ubar
+    (
+        IOobject
+        (
+            "Ubar", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        mesh,
+        dimensionedVector("Ubar", dimVelocity, Zero)
+    );
+    label nUbar = 0;
+
     scalar maxConsErr = 0;
     label nOut = 0;
 
@@ -460,7 +482,7 @@ int main(int argc, char *argv[])
         );
 
         autoPtr<volVectorField> USrc;
-        if (includeConvective)
+        if (includeConvective || writeUbar)
         {
             USrc.reset
             (
@@ -484,12 +506,18 @@ int main(int argc, char *argv[])
         volScalarField pTgt(interpPtr->mapSrcToTgt(pSrc)());
 
         autoPtr<volVectorField> UTgt;
-        if (includeConvective)
+        if (includeConvective || writeUbar)
         {
             UTgt.reset
             (
                 new volVectorField(interpPtr->mapSrcToTgt(USrc())())
             );
+        }
+
+        if (writeUbar)
+        {
+            Ubar += UTgt();
+            ++nUbar;
         }
 
         // --- V9 conservation check (integral of p) ----------------------
@@ -583,6 +611,44 @@ int main(int argc, char *argv[])
         // shift history
         pPrev2 = std::move(pPrev1);
         pPrev1.reset(new volScalarField(pTgt));
+    }
+
+    // ------------------------------------------------------------------
+    // Time-averaged mean flow for the convective correction
+    // ------------------------------------------------------------------
+    if (writeUbar && nUbar > 0)
+    {
+        Ubar /= scalar(nUbar);
+
+        // writeObject() rewrites the instance to the CURRENT time name,
+        // so the target Time has to be reset to the case start time first
+        runTime.setTime(ubarTimeValue, 0);
+
+        volVectorField UbarOut
+        (
+            IOobject
+            (
+                "Ubar",
+                ubarTimeName,
+                runTime,
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            Ubar
+        );
+
+        if (!UbarOut.write())
+        {
+            FatalErrorIn(args.executable())
+                << "Failed to write Ubar to "
+                << UbarOut.objectPath()
+                << exit(FatalError);
+        }
+
+        Info<< "Wrote time-averaged Ubar ("
+            << nUbar << " snapshots, max |Ubar| = "
+            << gMax(mag(Ubar.primitiveField())) << " m/s) to "
+            << UbarOut.objectPath() << endl;
     }
 
     Info<< nl

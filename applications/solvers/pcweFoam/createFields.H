@@ -285,6 +285,23 @@ volVectorField UbarZero
 
 const volVectorField& Ubar = UbarPtr.valid() ? UbarPtr() : UbarZero;
 
+// Face flux of the mean flow, used by the skew-symmetric form
+//   0.5[ U.grad(q) + div(U q) ]
+surfaceScalarField phiConv
+(
+    IOobject
+    (
+        "phiConv", runTime.timeName(), mesh,
+        IOobject::NO_READ, IOobject::NO_WRITE, false
+    ),
+    fvc::interpolate(Ubar) & mesh.Sf()
+);
+
+const word convectionScheme
+(
+    pcweProperties.getOrDefault<word>("convectionScheme", "skew")
+);
+
 // Explicit convective correction (zero when Ubar is absent)
 volScalarField convCorrection
 (

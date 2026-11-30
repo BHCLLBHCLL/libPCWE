@@ -108,9 +108,33 @@ else
 
         const volScalarField gradPsi("gradPsi", Ubar & fvc::grad(psia));
 
-        convCorrection =
-            2.0*(Ubar & fvc::grad(dpsidt))
-          + (Ubar & fvc::grad(gradPsi));
+        if (convectionScheme == "plain")
+        {
+            convCorrection =
+                2.0*(Ubar & fvc::grad(dpsidt))
+              + (Ubar & fvc::grad(gradPsi));
+        }
+        else
+        {
+            // Skew-symmetric form (PCWE_DEV.md 4.4):
+            //   U.grad(q) -> 0.5[(U.grad)q + div(U q)]
+            // Conservative for non-uniform U and avoids anti-diffusion.
+            // NOTE: the divergence is taken from the face flux directly
+            // (fvc::div of a surfaceScalarField); the two-argument
+            // fvc::div(phi, q) would require a div(phiConv,q) entry in
+            // fvSchemes, which user cases do not have.
+            convCorrection =
+                2.0*0.5
+               *(
+                    (Ubar & fvc::grad(dpsidt))
+                  + fvc::div(phiConv*fvc::interpolate(dpsidt))
+                )
+              + 0.5
+               *(
+                    (Ubar & fvc::grad(gradPsi))
+                  + fvc::div(phiConv*fvc::interpolate(gradPsi))
+                );
+        }
 
         psiaEqn += convCorrection;
     }

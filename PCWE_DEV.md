@@ -1836,7 +1836,7 @@ v0 只映射 0.09–0.0905（51 快照），求解却跑到 0.0925，直接触�
 | C1 ✅ | 声学域扩容/粗化（已建 fanGraded） | `blockMeshDict`、`decomposeParDict` | 麦克风到边界 ≥ 2λ(2 kHz) | 1 人日 |
 | C2 ✅ | 海绵重标定（σ_max 4000, L 0.30） | `constant/fvOptions` | 同算例 E 衰减率与理论值差 < 20%（实测 3%，T5） | 0.5 人日 |
 | C3 ✅ | 20 kHz 分级网格（实测 4.24 M；20 kHz 仅核心区 5.5 PPW）| 网格 + 文档 | 20 kHz 处 ≥5 PPW、10 kHz 处 ≥10 PPW；单元数 ≤6×10⁶ | 1 人日 |
-| D1 ✅ | 对流项（ū）| `psiaEqn.H`（可选 `0/Ubar`）| 均匀流脉冲：质心 1.3895/0.7900 vs 理论 1.3900/0.7900（T6）| 2 人日 |
+| D1 ✅ | 对流项（ū）| `psiaEqn.H`（skew/plain 可选）、`pcweMapSources` 输出 `Ubar` | 均匀流脉冲：质心 1.3895/0.7900 vs 理论 1.3900/0.7900（T6）；Ubar 时均写入实测 (1,2,3)→(2,0,0) | 2 人日 |
 | D2 🟡 | 二阶吸收 BC / PML | `pcweAdvective` / `pmlFields.H`+`psiaEqnPML.H` | 1D：500 Hz–20 kHz R=0.014–0.60%（§14.7）；3D 受 L/Δx≥200 限制暂缓（§14.8）| 3 人日 |
 
 ### 13.3 回归门禁
@@ -2413,8 +2413,25 @@ D²ψ/Dt² = ∂²ψ/∂t² + 2ū·∇(∂ψ/∂t) + ū·∇(ū·∇ψ)
 
 误差 < 0.05%。T6 已加入回归套件（T1–T6 全部 PASS）。
 
-**遗留**：§4.4 推荐的 skew 对称形式尚未启用（当前为普通显式形式，M ≈ 0.03 下稳定）；
-`pcweMapSources` 输出时均 `Ubar` 的功能待做（D1 剩余部分）。
+**skew 对称形式（已完成）**
+
+- `convectionScheme skew`（默认）/ `plain` 可切换：
+  `U·∇q → 0.5[(U·∇)q + ∇·(U q)]`，非均匀 ū 下守恒、无反扩散；
+- 均匀流下 skew ≡ plain（∇·ū = 0），T6 实测质心 1.3895/0.7900 与 plain 完全一致；
+- **坑**：两项 `fvc::div(phiConv, q)` 会要求 fvSchemes 里有 `div(phiConv,q)` 条目
+  （用户算例没有 → FatalError）。改为 `fvc::div(phiConv*fvc::interpolate(q))`，
+  走单参数面通量散度，不再查 divSchemes。
+
+**pcweMapSources 的时均 Ubar 输出（已完成）**
+
+- 新增 dict 项 `writeUbar`（默认 true）：每个快照映射一次 `U` 并累加，最后除以快照数，
+  写出到目标算例的 `<startTime>/Ubar`；
+- **坑**：`regIOobject::write()` 会把 instance 改写成「当前 timeName」——循环结束时 runTime 停在
+  最后一个快照（0.1），Ubar 会写到 `0.1/` 而不是 `0/`。必须先
+  `runTime.setTime(startValue, 0)` 再写出（实测验证：3 个快照 U=(1,2,3) → `0/Ubar = (2 0 0)`）。
+
+**D1 状态：完成**。剩余可选优化：非均匀 ū 的 (ū·∇ū)·∇ψ 项（当前展开假设 ū 空间缓变）、
+以及旋转域用 ū − u_rot（§4.4 提及，属 M4 范围）。
 
 ---
 
