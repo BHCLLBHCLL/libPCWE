@@ -7,5 +7,6 @@ set -e
 
 wclean src/libPCWE
 wclean applications/solvers/pcweFoam
+wclean applications/utilities/pcweMapSources
 
 echo "libPCWE cleaned."

@@ -1,0 +1,37 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: setFieldsDict                        |
+|  \\    /   O peration     |                                                 |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      setFieldsDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+defaultFieldValues
+(
+    volVectorFieldValue U (10 0 0)
+);
+
+// Symmetry breaking: small transverse velocity perturbation in the wake
+// triggers the vortex-shedding instability
+regions
+(
+    boxToCell
+    {
+        box (0.01 -0.03 -0.001) (0.25 0.03 0.002);
+        fieldValues
+        (
+            volVectorFieldValue U (10 0.3 0)
+        );
+    }
+);
+
+// ************************************************************************* //

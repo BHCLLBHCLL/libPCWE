@@ -1,0 +1,11 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# Clean the cylinder2D acoustic case
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+
+rm -rf 0.* [1-9]* [1-9]*.* postProcessing constant/polyMesh log.* processor*
+rm -rf constant/sourceData constant/sourceCoverage*
+rm -rf 0/pa 0/source 0/psia_0
+
+echo "cylinder2D/acoustic cleaned."

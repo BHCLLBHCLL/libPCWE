@@ -1,0 +1,35 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE: pcweMapSources dictionary               |
+|  \\    /   O peration     | cylinder2D: CFD (pimpleFoam) -> CAA (pcweFoam)  |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      pcweMapSourcesDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Ambient density (only used for dimensional-pressure CFD input;
+// pimpleFoam writes kinematic pressure, for which the rho0 factor cancels)
+rho0            1.2;
+
+// Source snapshot window (CFD write times)
+startTime       0.2;
+endTime         0.5;
+
+// Route S1 (PCWE_DEV.md 5.1): include u . grad(p)
+includeConvective true;
+
+// Snapshot output directory (relative to this case)
+writeDir        constant/sourceData;
+
+// V9 conservation check every N snapshots
+checkInterval   50;
+
+// ************************************************************************* //

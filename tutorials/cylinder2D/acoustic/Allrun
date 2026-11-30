@@ -1,0 +1,23 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE tutorial: cylinder2D / acoustic (CAA) phase
+#
+# 1. blockMesh            acoustic mesh
+# 2. pcweMapSources       CFD ../cfd -> source snapshots (+ V9 check)
+# 3. pcweFoam             PCWE propagation over the source window
+# 4. verify_cylinder2D.py V&V report (V5/V6/directivity/St)
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+
+export PATH="$PWD/../../platforms/bin:$PATH"
+export LD_LIBRARY_PATH="$PWD/../../platforms/lib:$LD_LIBRARY_PATH"
+
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+runApplication blockMesh
+runApplication pcweMapSources ../cfd
+runApplication pcweFoam
+
+python3 verify_cylinder2D.py
+
+echo "cylinder2D acoustic complete."

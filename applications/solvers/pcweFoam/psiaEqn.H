@@ -1,5 +1,10 @@
 // Update the source term according to pcweProperties::source
-if (sourceType == "sinusoidalSphere")
+if (sourceType == "field")
+{
+    // Mapped snapshots + Lagrange time interpolation (M2)
+    source == sourceInterp->value(runTime.timeOutputValue());
+}
+else if (sourceType == "sinusoidalSphere")
 {
     const scalar t = runTime.value();
     const scalar f = sourceFrequency;

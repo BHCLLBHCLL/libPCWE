@@ -1,0 +1,35 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | libPCWE tutorial: cylinder2D / CAA               |
+|  \\    /   O peration     | Radial sponge: f = 100 Hz, omega = 628 rad/s   |
+|   \\  /    A nd           | >> sigmaMax/2 = 300 rad/s (no cutoff)          |
+|    \\/     M anipulation  | layer r = 1.3 .. 5.0 m (~1.4 wavelengths)      |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      fvOptions;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+sponge
+{
+    type            pcweSponge;
+
+    selectionMode   all;
+    active          yes;
+    fields          (psia);
+
+    // Probes stay inside r < 1.25; domain corners reach r = 5
+    geometry        radial;
+    origin          (0 0 0);
+    radius1         1.3;
+    radius2         5.0;
+    sigmaMax        600;        // [1/s]; evanescent cutoff 48 Hz << 100 Hz
+    profile         exponential;
+}
+
+// ************************************************************************* //

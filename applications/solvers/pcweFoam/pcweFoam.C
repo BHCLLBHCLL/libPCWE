@@ -69,6 +69,7 @@ SourceFiles
 
 #include "fvCFD.H"
 #include "fvOptions.H"
+#include "pcweTimeInterpolation.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -137,6 +138,7 @@ int main(int argc, char *argv[])
         pa.correctBoundaryConditions();
 
         #include "pcweMonitor.H"
+        #include "pcweAcousticData.H"
 
         runTime.write();
         runTime.printExecutionTime(Info);

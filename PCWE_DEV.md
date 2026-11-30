@@ -1788,5 +1788,30 @@ $$ \frac{1}{c_0}\left(\frac{\partial\psi}{\partial t}+u_n\frac{\partial\psi}{\pa
 3. `pcweModel` 运行时选择基类（按 §6.1）随 M2 引入；
 4. CI 脚本（pulse1D 回归，秒级）。
 
+### C.5 风扇 FWH 对标调试（2026-11-29，进行中）
+
+标准 cylinder2D 教程暂停；改用已跑通的 libAcoustics FWH 实例
+`/home/ubuntu/shared/openfoam_fanonly_steady_noise` 作频谱对标，调试副本为
+`.../openfoam_fanonly_steady_noise_pcwe`（8 核）。
+
+**目标**：PCWE 声压波动写入实例 `acousticData/`，与
+`FwhImpellers-time.dat` 在 BPF（7.3/14.6/21.9 kHz）量级与走势一致（±6 dB）。
+
+**已完成**：
+- `pcweTimeInterpolation` 修复三处硬伤：
+  1. `PtrList::set(size(), ptr)` 越界 → 改 `append`（v2412 `UPtrList::set` 不扩容）；
+  2. `dims_ = ...` 维度赋值拒绝 dimless→[S] → 改 `dims_.reset`；
+  3. 保留 `timeNames_` 避免 `Foam::name(scalar)` 与磁盘目录名 round-trip 失配；
+- 工作场注册名改为 `sourceTerm`，避免与快照文件 `source` 冲突；
+- `pcweFoam` 原生写出 `acousticData/<observer>-time.dat`（libAcoustics 格式）；
+- 粗源场串行/8 核并行冒烟均已通过（读源 + acousticData 写出）。
+
+**进行中 / 已打通链路**：
+- 8 核 pimpleFoam 细写出窗口 t∈[0.09, 0.0905]（提前止于 0.5 ms 以节省机时）；
+- `reconstructPar` → `pcweMapSources` → 8 核 `pcweFoam` → `acousticData/mic_noise-time.dat` 已打通；
+- **硬伤修复**：快照场名不可为 `source`（与 OpenFOAM/fvOptions 内部冲突致堆损坏），统一改为 `pcweSource`；
+- `PtrList::append`、`dims_.reset`、`timeNames_` 保留磁盘目录名；
+- **频谱现状（dx=6 mm）**：近场探针可见 BPF 能量，但传至 mic（~13 个波长）后高频被耗散，1–5 kHz 被启动瞬态主导；已改 dx=4 mm（PPW≈11.7）重跑对标。
+
 ---
 

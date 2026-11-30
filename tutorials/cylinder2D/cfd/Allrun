@@ -1,0 +1,28 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE tutorial: cylinder2D / CFD phase (pimpleFoam, Re = 200)
+#
+# Phase 1 (0 -> 0.2 s): establish the wake; the initial perturbation is
+#                      flushed out by the impulsive-start transient
+# Perturb (at t = 0.2 s): re-seed the shedding instability
+# Phase 2 (0.2 -> 0.5 s): developed shedding; write p/U every 5e-4 s
+#                         (600 snapshots) for the PCWE source mapping
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+runApplication blockMesh
+runApplication setFields
+runApplication pimpleFoam                    # phase 1 (as shipped)
+
+# re-seed the shedding instability at the end of phase 1
+setFields -dict system/setFieldsDict.perturb -latestTime > log.setFields2 \
+    2>&1 || exit 1
+
+# phase 2: developed shedding with frequent snapshots
+foamDictionary system/controlDict -entry endTime -set 0.5 > /dev/null
+foamDictionary system/controlDict -entry writeInterval -set 0.0005 > /dev/null
+pimpleFoam > log.pimpleFoam2 2>&1 || exit 1
+
+echo "cylinder2D CFD complete: snapshots at 5e-4 s in [0.2, 0.5] s"

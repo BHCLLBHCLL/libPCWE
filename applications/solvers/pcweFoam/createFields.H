@@ -61,18 +61,21 @@ volScalarField pa
 );
 
 // Volumetric source term S = -(1/rho0) Dp_ic/Dt  [m^2/s^3]
+// Registry name is "sourceTerm" (NOT "source") so that timeDirs
+// snapshots stored as <t>/source can be read without colliding with
+// this working field.  NO_WRITE: never overwrite mapped snapshots.
 volScalarField source
 (
     IOobject
     (
-        "source",
+        "sourceTerm",
         runTime.timeName(),
         mesh,
         IOobject::NO_READ,
-        IOobject::AUTO_WRITE
+        IOobject::NO_WRITE
     ),
     mesh,
-    dimensionedScalar("source", dimArea/pow3(dimTime), Zero)
+    dimensionedScalar("sourceTerm", dimArea/pow3(dimTime), Zero)
 );
 
 // Minimum/maximum cell size (for the acoustic Courant number) [m]
@@ -93,6 +96,43 @@ const vector sourceOrigin(sourceDict.getOrDefault<vector>("origin", vector::zero
 const scalar sourceSigma(sourceDict.getOrDefault<scalar>("sigma", 0));
 const scalar sourceDuration(sourceDict.getOrDefault<scalar>("duration", 1e12));
 const scalar sourceRamp(sourceDict.getOrDefault<scalar>("rampTime", -1));
+
+// Mapped source snapshots (type "field"):
+//   timeDirs true : snapshots are case time directories <case>/<t>/source
+//                   (parallel-safe; distribute them with decomposePar)
+//   timeDirs false: snapshots below sourceDir (serial)
+autoPtr<pcweTimeInterpolation> sourceInterp;
+if (sourceType == "field")
+{
+    const bool sourceTimeDirs
+    (
+        sourceDict.getOrDefault<bool>("timeDirs", false)
+    );
+    const fileName sourceDir
+    (
+        sourceDict.getOrDefault<fileName>
+        (
+            "sourceDir",
+            "constant/sourceData"
+        )
+    );
+    const word sourceOrder
+    (
+        sourceDict.getOrDefault<word>("interpolation", "cubic")
+    );
+
+    sourceInterp.reset
+    (
+        new pcweTimeInterpolation
+        (
+            mesh,
+            sourceDir,
+            "pcweSource",
+            sourceOrder,
+            sourceTimeDirs
+        )
+    );
+}
 
 // ---------------------------------------------------------------------
 // Initialisation (pcweProperties::initialisation)
