@@ -215,4 +215,28 @@ else if (initType != "none")
 psia.oldTime() == psia;
 psia.oldTime().oldTime() == psia;
 
+// Runtime monitor interval: energy/extremes every N steps (the cheap
+// NaN guard stays on every step). Set > 1 for production runs.
+const label monitorInterval
+(
+    max(pcweProperties.getOrDefault<label>("monitorInterval", 1), 1)
+);
+
+// Auxiliary theta = D(psi)/Dt, allocated once and reused every step
+// (the monitor used to construct it inside the time loop)
+volScalarField theta
+(
+    IOobject
+    (
+        "theta",
+        runTime.timeName(),
+        mesh,
+        IOobject::NO_READ,
+        IOobject::NO_WRITE,
+        false
+    ),
+    mesh,
+    dimensionedScalar("theta", dimArea/sqr(dimTime), Zero)
+);
+
 #include "createFvOptions.H"

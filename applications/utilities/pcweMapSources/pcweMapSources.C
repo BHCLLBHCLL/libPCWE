@@ -412,8 +412,12 @@ int main(int argc, char *argv[])
             << covVol << " m^3 (CFD mesh volume "
             << gSum(meshSourcePtr().V()) << " m^3)" << endl;
 
-        coverage.rename("sourceCoverage");
-        coverage.write();
+        // NOTE (2026-11-30, batch B): the coverage field used to be written
+        // into the first time directory (17 MB per processor after
+        // decomposePar) although it is only used for the report above.
+        // It is deliberately NOT written any more; the numbers are in the
+        // log and the source snapshots themselves are sparse (zero outside
+        // the covered cells).
     }
 
     // ------------------------------------------------------------------

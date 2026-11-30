@@ -3,7 +3,7 @@
   \\      /  F ield         | libPCWE: PCWE aeroacoustics for OpenFOAM
    \\    /   O peration     |
     \\  /    A nd           | www.openfoam.com
-    \\/     M anipulation  |
+     \\/     M anipulation  |
 -------------------------------------------------------------------------------
 License
     GPL-3.0-or-later
@@ -38,7 +38,6 @@ void Foam::pcweTimeInterpolation::scanTimes()
 
     const fileNameList dirs(readDir(scanRoot, fileName::Type::DIRECTORY));
 
-    // Collect (time, name) pairs then sort
     List<Tuple2<scalar, word>> pairs;
     for (const fileName& d : dirs)
     {
@@ -86,7 +85,10 @@ void Foam::pcweTimeInterpolation::scanTimes()
 }
 
 
-void Foam::pcweTimeInterpolation::loadSnapshot(const label i)
+Foam::volScalarField* Foam::pcweTimeInterpolation::loadSnapshotPtr
+(
+    const label i
+) const
 {
     const fileName instance
     (
@@ -95,35 +97,99 @@ void Foam::pcweTimeInterpolation::loadSnapshot(const label i)
       : fileName(dataDir_/timeNames_[i])
     );
 
-    windowFields_.append
+    return new volScalarField
     (
-        new volScalarField
+        IOobject
         (
-            IOobject
-            (
-                fieldName_,
-                instance,
-                mesh_,
-                IOobject::MUST_READ,
-                IOobject::NO_WRITE,
-                false
-            ),
-            mesh_
-        )
+            fieldName_,
+            instance,
+            mesh_,
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        ),
+        mesh_
     );
 }
+
+
+void Foam::pcweTimeInterpolation::ensureCached(const labelList& idx)
+{
+    for (const label id : idx)
+    {
+        if (cacheIdx_.contains(id))
+        {
+            continue;
+        }
+
+        // Prefer a free slot
+        label slot = -1;
+        forAll(cacheIdx_, s)
+        {
+            if (cacheIdx_[s] < 0)
+            {
+                slot = s;
+                break;
+            }
+        }
+
+        // Otherwise evict the smallest cached index that is no longer needed
+        if (slot < 0)
+        {
+            label best = -1;
+            forAll(cacheIdx_, s)
+            {
+                if (!idx.contains(cacheIdx_[s]))
+                {
+                    if (best < 0 || cacheIdx_[s] < cacheIdx_[best])
+                    {
+                        best = s;
+                    }
+                }
+            }
+            slot = (best < 0) ? 0 : best;
+        }
+
+        // set() takes ownership and releases the previous entry
+        cache_.set(slot, loadSnapshotPtr(id));
+        cacheIdx_[slot] = id;
+    }
+}
+
+
+const Foam::volScalarField& Foam::pcweTimeInterpolation::cachedField
+(
+    const label id
+) const
+{
+    forAll(cacheIdx_, s)
+    {
+        if (cacheIdx_[s] == id)
+        {
+            return cache_[s];
+        }
+    }
+
+    FatalErrorInFunction
+        << "Snapshot " << id << " is not in the cache" << exit(FatalError);
+
+    return cache_[0];
+}
+
+
 void Foam::pcweTimeInterpolation::selectWindow(const scalar t)
 {
     const label n = times_.size();
 
     if (n == 1)
     {
-        if (!windowFields_.size() || windowTimes_[0] != times_[0])
+        if (!windowIdx_.size() || windowIdx_[0] != 0)
         {
-            windowFields_.clear();
-            windowTimes_.clear();
-            loadSnapshot(0);
-            windowTimes_.append(times_[0]);
+            labelList idx(1, 0);
+            ensureCached(idx);
+            windowIdx_ = idx;
+            windowTimes_.setSize(1);
+            windowTimes_[0] = times_[0];
         }
         return;
     }
@@ -168,35 +234,37 @@ void Foam::pcweTimeInterpolation::selectWindow(const scalar t)
         }
     }
 
-    // Rebuild the window only if the index set changed
-    bool rebuild = (idx.size() != windowTimes_.size());
-    if (!rebuild)
+    // Rebuild only if the index set changed
+    bool changed = (idx.size() != windowIdx_.size());
+    if (!changed)
     {
         forAll(idx, i)
         {
-            if (windowTimes_[i] != times_[idx[i]])
+            if (idx[i] != windowIdx_[i])
             {
-                rebuild = true;
+                changed = true;
                 break;
             }
         }
     }
 
-    if (rebuild)
+    if (!changed)
     {
-        windowFields_.clear();
-        windowTimes_.clear();
+        return;
+    }
 
-        for (const label i : idx)
-        {
-            loadSnapshot(i);
-            windowTimes_.append(times_[i]);
-        }
+    ensureCached(idx);
+
+    windowIdx_ = idx;
+    windowTimes_.setSize(idx.size());
+    forAll(idx, i)
+    {
+        windowTimes_[i] = times_[idx[i]];
     }
 }
 
 
-tmp<scalarField> Foam::pcweTimeInterpolation::lagrangeWeights
+tmp<scalarField> pcweTimeInterpolation::lagrangeWeights
 (
     const scalar t
 ) const
@@ -240,21 +308,16 @@ Foam::pcweTimeInterpolation::pcweTimeInterpolation
     fieldName_(fieldName),
     order_(CUBIC),
     useCaseTimeDirs_(useCaseTimeDirs),
+    times_(),
+    timeNames_(),
+    windowIdx_(),
+    windowTimes_(),
+    cacheIdx_(4, -1),
+    cache_(4),
+    result_(),
     dims_(dimless),
     outOfRange_("error")
 {
-    if (outOfRangeName == "error" || outOfRangeName == "hold" || outOfRangeName == "zero")
-    {
-        outOfRange_ = outOfRangeName;
-    }
-    else
-    {
-        FatalErrorInFunction
-            << "Unknown outOfRange policy " << outOfRangeName
-            << ". Valid entries: error, hold, zero"
-            << exit(FatalError);
-    }
-
     if (orderName == "linear")
     {
         order_ = LINEAR;
@@ -271,10 +334,20 @@ Foam::pcweTimeInterpolation::pcweTimeInterpolation
             << exit(FatalError);
     }
 
+    if (outOfRangeName == "error" || outOfRangeName == "hold" || outOfRangeName == "zero")
+    {
+        outOfRange_ = outOfRangeName;
+    }
+    else
+    {
+        FatalErrorInFunction
+            << "Unknown outOfRange policy " << outOfRangeName
+            << ". Valid entries: error, hold, zero"
+            << exit(FatalError);
+    }
+
     if (!useCaseTimeDirs_)
     {
-        // Make the data directory absolute (relative paths are taken
-        // w.r.t. the case directory)
         dataDir_.expand();
         if (!dataDir_.isAbsolute())
         {
@@ -284,16 +357,15 @@ Foam::pcweTimeInterpolation::pcweTimeInterpolation
 
     scanTimes();
 
-    // Load the first snapshot to obtain dimensions, then release.
-    // Use reset(): dimensionSet::operator= refuses a dimless -> [S] change.
-    loadSnapshot(0);
-    dims_.reset(windowFields_[0].dimensions());
-    windowFields_.clear();
-    windowTimes_.clear();
+    // Probe the first snapshot for its dimensions, then release it
+    {
+        autoPtr<volScalarField> first(loadSnapshotPtr(0));
+        dims_.reset(first().dimensions());
+    }
 }
 
 
-const volScalarField& Foam::pcweTimeInterpolation::value(const scalar t) const
+const volScalarField& pcweTimeInterpolation::value(const scalar t) const
 {
     if (!result_)
     {
@@ -318,14 +390,14 @@ const volScalarField& Foam::pcweTimeInterpolation::value(const scalar t) const
 
     volScalarField& res = result_();
 
-    // No source data yet: do not hold the first snapshot back to t = 0.
+    // No source data yet: do not hold the first snapshot back to t = 0
     if (t < times_.first())
     {
         res == dimensionedScalar(fieldName_, dims_, Zero);
         return res;
     }
 
-    // Past the last snapshot: policy-controlled (C2 in the 2026-11-30 review)
+    // Past the last snapshot: policy-controlled
     if (t > times_.last() + SMALL)
     {
         if (outOfRange_ == "error")
@@ -356,16 +428,16 @@ const volScalarField& Foam::pcweTimeInterpolation::value(const scalar t) const
 
     res == dimensionedScalar(fieldName_, dims_, Zero);
 
-    forAll(windowFields_, i)
+    forAll(windowIdx_, i)
     {
-        res += w[i]*windowFields_[i];
+        res += w[i]*cachedField(windowIdx_[i]);
     }
 
     return res;
 }
 
 
-void Foam::pcweTimeInterpolation::value
+void pcweTimeInterpolation::value
 (
     const scalar t,
     volScalarField& rhs

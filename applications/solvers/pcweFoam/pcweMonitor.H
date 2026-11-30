@@ -1,109 +1,108 @@
-// PCWE runtime monitor (PCWE_DEV.md, section 4.8)
+// PCWE runtime monitor (PCWE_DEV.md, sections 4.8 and 12.3)
 //
-// Per-step diagnostics:
-//   - discrete acoustic energy (eq. 4.10)
-//   - extremal |psi|, |pa|
-//   - NaN/Inf guard with fatal stop
+//  - every step      : cheap NaN/Inf guard on |psi|
+//  - every N steps   : discrete acoustic energy (eq. 4.10), extremes and
+//                      one line in postProcessing/pcweMonitor/monitor.dat
+//                      (N = monitorInterval, default 1)
 //
-// Output: postProcessing/pcweMonitor/monitor.dat (master rank only)
-
-// theta = D(psi)/Dt; leapfrog-consistent centered difference
-// (the 2-level centered form matches the leapfrog conserved invariant;
-//  the 3-level BDF form used for the output field pa is NOT invariant)
-volScalarField theta
-(
-    IOobject
-    (
-        "theta",
-        runTime.timeName(),
-        mesh,
-        IOobject::NO_READ,
-        IOobject::NO_WRITE
-    ),
-    mesh,
-    dimArea/sqr(dimTime)
-);
-
-if (runTime.timeIndex() >= 2)
-{
-    theta == (psia - psia.oldTime().oldTime())/(2.0*runTime.deltaT());
-}
-else
-{
-    theta == pa/rho0;
-}
-
-// Discrete energy (eq. 4.10); sums reduced in parallel by gSum
-const scalar c0Sqr = sqr(c0.value());
-
-const scalar energy =
-    gSum
-    (
-        mesh.V().field()
-       *(
-            0.5*sqr(theta.primitiveField())/c0Sqr
-          + 0.5*magSqr(fvc::grad(psia)().primitiveField())
-        )
-    )/rho0.value();
+// The auxiliary field theta and the monitor file are created once, so the
+// per-step cost is dominated by the solver itself.
 
 const scalar maxPsi = gMax(mag(psia.primitiveField()));
-const scalar maxPa  = gMax(mag(pa.primitiveField()));
 
-// NaN / Inf guard
-if (!finite(maxPsi) || !finite(maxPa))
+if (!finite(maxPsi))
 {
     FatalErrorIn("pcweFoam")
-        << "Non-finite solution detected: max|psia| = " << maxPsi
-        << ", max|pa| = " << maxPa
+        << "Non-finite psi detected: max|psia| = " << maxPsi
         << " at time " << runTime.timeName()
         << abort(FatalError);
 }
 
-// Reference energy (first call)
-static scalar energy0 = -1;
-if (energy0 < 0)
-{
-    energy0 = (energy > 0) ? energy : 1;
-}
+const bool monitorNow
+(
+    monitorInterval <= 1
+ || (runTime.timeIndex() % monitorInterval) == 0
+);
 
-// One-line-per-step monitor file (master only)
-if (Pstream::master())
+if (monitorNow)
 {
-    static autoPtr<OFstream> monitorFile;
-
-    if (!monitorFile)
+    // theta = D(psi)/Dt; the centred difference matches the leapfrog
+    // invariant (the 3-level BDF form used for pa is not invariant)
+    if (runTime.timeIndex() >= 2)
     {
-        const fileName monitorPath
-        (
-            mesh.time().rootPath()
-           /mesh.time().caseName()
-           /"postProcessing/pcweMonitor"
-        );
-        mkDir(monitorPath);
-
-        const fileName monitorFilepath(monitorPath/"monitor.dat");
-        const bool writeHeader(!isFile(monitorFilepath));
-
-        monitorFile = autoPtr<OFstream>::New
-        (
-            monitorFilepath,
-            IOstreamOption::ASCII,
-            IOstreamOption::APPEND
-        );
-
-        if (writeHeader)
-        {
-            (*monitorFile)()
-                << "# time deltaT Co energy E/E0 maxPsi maxPa" << nl;
-        }
+        theta == (psia - psia.oldTime().oldTime())/(2.0*runTime.deltaT());
+    }
+    else
+    {
+        theta == pa/rho0;
     }
 
-    (*monitorFile)()
-        << runTime.timeName() << ' '
-        << runTime.deltaTValue() << ' '
-        << waveSpeed*runTime.deltaTValue()/dxMin << ' '
-        << energy << ' '
-        << energy/energy0 << ' '
-        << maxPsi << ' '
-        << maxPa << nl;
+    const scalar c0Sqr = sqr(c0.value());
+
+    const scalar energy =
+        gSum
+        (
+            mesh.V().field()
+           *(
+                0.5*sqr(theta.primitiveField())/c0Sqr
+              + 0.5*magSqr(fvc::grad(psia)().primitiveField())
+            )
+        )/rho0.value();
+
+    const scalar maxPa = gMax(mag(pa.primitiveField()));
+
+    if (!finite(maxPa))
+    {
+        FatalErrorIn("pcweFoam")
+            << "Non-finite pa detected: max|pa| = " << maxPa
+            << " at time " << runTime.timeName()
+            << abort(FatalError);
+    }
+
+    static scalar energy0 = -1;
+    if (energy0 < 0)
+    {
+        energy0 = (energy > 0) ? energy : 1;
+    }
+
+    if (Pstream::master())
+    {
+        static autoPtr<OFstream> monitorFile;
+
+        if (!monitorFile)
+        {
+            const fileName monitorPath
+            (
+                mesh.time().rootPath()
+               /mesh.time().caseName()
+               /"postProcessing/pcweMonitor"
+            );
+            mkDir(monitorPath);
+
+            const fileName monitorFilepath(monitorPath/"monitor.dat");
+            const bool writeHeader(!isFile(monitorFilepath));
+
+            monitorFile = autoPtr<OFstream>::New
+            (
+                monitorFilepath,
+                IOstreamOption::ASCII,
+                IOstreamOption::APPEND
+            );
+
+            if (writeHeader)
+            {
+                (*monitorFile)()
+                    << "# time deltaT Co energy E/E0 maxPsi maxPa" << nl;
+            }
+        }
+
+        (*monitorFile)()
+            << runTime.timeName() << ' '
+            << runTime.deltaTValue() << ' '
+            << waveSpeed*runTime.deltaTValue()/dxMin << ' '
+            << energy << ' '
+            << energy/energy0 << ' '
+            << maxPsi << ' '
+            << maxPa << nl;
+    }
 }

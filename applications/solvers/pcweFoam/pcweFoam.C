@@ -70,6 +70,10 @@ SourceFiles
 #include "fvCFD.H"
 #include "fvOptions.H"
 #include "pcweTimeInterpolation.H"
+#include "interpolationCellPoint.H"
+
+#include <fstream>
+#include <sstream>
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

@@ -1701,10 +1701,11 @@ test:
 | **P2** | C8 | 源项无斜坡启动 | 启动瞬态 |
 | **P2** | C9 | setRamp 只用 patch 第 0 个面的法向/中心 | 曲面/旋转 patch 几何错误 |
 | **P2** | C10 | profile=exponential 实为三次幂 | 与文档不符 |
+| **P1** | C11 | 观测点改用 cellPoint 插值后在 8 核算例死锁 | 已回退为单元中心采样；根因待查（小算例不复现） |
 
-> **状态（2026-11-30）**：批次 A 已完成 —— C1、C2、C8、C9 已修复，并新增回归测试
-> `tests/runPcweTests.sh`（T1–T4 全部 PASS）；C3–C7 与 C10 待批次 B/后续处理（见 §13）。
-> 修复明细见附录 C.6。
+> **状态（2026-11-30）**：批次 A、B 已完成 —— C1、C2、C8、C9 修复并回归（C.6）；
+> C3–C7 已优化（C.7），单步成本下降 1.8–2.6 倍；C5 的插值采样因并行死锁回退（C11），
+> C10 仍待处理。详见附录 C.6 / C.7 与 §13 的任务卡。
 
 ### 12.3 代码问题详述
 
@@ -1807,10 +1808,10 @@ v0 只映射 0.09–0.0905（51 快照），求解却跑到 0.0925，直接触�
 | A2 ✅ | 插值越界策略 + 启动校验 | `pcweTimeInterpolation.*`、`createFields.H` | 越界时 FatalError；错误信息含可用区间 | 0.5 人日 |
 | A3 ✅ | 源斜坡与启动窗 | `psiaEqn.H`、`pcweProperties` | 斜坡 1–2 ms；首 2 ms 不入统计 | 0.3 人日 |
 | A4 | 映射/求解区间一致性 | 算例脚本、`pcweMapSources` 日志 | 脚本断言 `acoustic.endTime ≤ map.endTime` | 0.2 人日 |
-| B1 | 去每步分配 | `pcweMonitor.H`、`psiaEqn.H`、`pcweSponge.C` | 2.1M 单元 8 核 ≤ 0.15 s/步（无源）| 1 人日 |
-| B2 | 源滑动窗口 + 仅源区输出 | `pcweTimeInterpolation.*`、`pcweMapSources.C` | I/O ≤ 15 MB/步；内存 ≤ 1 GB | 1 人日 |
-| B3 | 观测点改进 | `pcweAcousticData.H` | 插值采样、重启不重复 | 0.5 人日 |
-| B4 | coverage 输出修正 | `pcweMapSources.C` | 不再写时间目录 | 0.2 人日 |
+| B1 ✅ | 去每步分配 | `pcweMonitor.H`、`psiaEqn.H`、`pcweSponge.C` | 2.1M 单元 8 核 ≤ 0.15 s/步（无源）| 1 人日 |
+| B2 ✅ | 源滑动窗口（缓存）；源区稀疏输出待定 | `pcweTimeInterpolation.*`、`pcweMapSources.C` | I/O ≤ 15 MB/步；内存 ≤ 1 GB | 1 人日 |
+| B3 ✅ | 观测点改进（插值回退，见 C11） | `pcweAcousticData.H` | 插值采样、重启不重复 | 0.5 人日 |
+| B4 ✅ | coverage 输出修正 | `pcweMapSources.C` | 不再写时间目录 | 0.2 人日 |
 | C1 | 声学域扩容/粗化 | `blockMeshDict`、`decomposeParDict` | 麦克风到边界 ≥ 2λ(2 kHz) | 1 人日 |
 | C2 | 海绵重标定 | `constant/fvOptions` | 同算例 E 衰减率与理论值差 < 20% | 0.5 人日 |
 | C3 | 20 kHz 分级网格（粗基网 + refineMesh 三级）| 网格 + 文档 | 20 kHz 处 ≥5 PPW、10 kHz 处 ≥10 PPW；单元数 ≤6×10⁶ | 1 人日 |
@@ -2074,6 +2075,40 @@ $$ \frac{1}{c_0}\left(\frac{\partial\psi}{\partial t}+u_n\frac{\partial\psi}{\pa
 教程回归无退化：pulse1D（L2 = 5.8×10⁻⁴、回波 10.6%）、pulse2D（波速 1.0002、能量 plateau 2.4×10⁻⁴）。
 
 **仍待处理**：C3–C7（性能与 I/O，批次 B）、C10（指数 ramp，低优先级）、A4（算例脚本一致性，批次 C）。
+
+---
+
+
+### C.7 2026-11-30：批次 B（性能与 I/O）
+
+| 项 | 改动 |
+|----|------|
+| B1 | `theta` 移到 `createFields.H`（只分配一次）；monitor 新增 `monitorInterval`（默认 1，生产建议 10），NaN 检查仍每步只查 `|psia|`；sponge 的 `sigmaDt_` / `damping_` 改为成员场，每步只做两次场内运算 |
+| B2 | `pcweTimeInterpolation` 改为 4 槽**滑动缓存**：窗口平移时只读新进入的快照，不再每次重读 3–4 个 17 MB 场 |
+| B3 | 观测点：输出流保持打开（不再每步 open/close）、逐样本 flush、重启时读末行时间跳过已有时刻；采样仍用单元中心（见 C11）|
+| B4 | `pcweMapSources` 不再把 `sourceCoverage` 写进时间目录（原 17 MB/份 × 处理器数）|
+
+**实测**（2.1M 单元、8 核、20 步、无源；`/tmp/pcwe_bench`）
+
+| 配置 | 改前 | 改后 | 提升 |
+|------|------|------|------|
+| 6 层海绵 + monitor 每步 | 0.38 s/步 | **0.213 s/步** | 1.8× |
+| 6 层海绵 + monitorInterval 10 | — | **0.172 s/步** | 2.2×（对 0.38）|
+| 无海绵 + monitorInterval 10 | 0.30 s/步 | **0.116 s/步** | 2.6× |
+
+海绵层本身的代价约 0.056 s/步（6 层），符合"两次全场运算/层"的预期。
+
+**并行采样的坑（C11，已回退）**
+
+把观测点采样改为 `interpolationCellPoint`（二阶）后，2.1M 单元 8 核算例**死锁**：
+8 个 rank 全部停在观测点的 `reduce(nFound)`，而同一算例串行正常；pulse1D（2 rank）不复现。
+怀疑与采样单元贴近 processor patch 有关。当前回退为单元中心采样（并行安全），
+并记住一条经验：**求解循环内的任何 collective 前后都不要引入依赖分区拓扑的插值对象**。
+该问题作为 C11 记录，后续用 `combineReduce` + 显式归属判定重做。
+
+**结论**：批次 B 的"无源单步 ≤ 0.15 s"目标在无海绵配置下达成（0.116 s）；
+生产配置（6 层海绵）0.172 s，仍比改前快 2.2 倍。源 I/O 的稀疏化存储（真正的"只写源区"）
+需要新的场文件格式，暂缓，改用滑动缓存已把每步读取量降到约 1 个快照。
 
 ---
 

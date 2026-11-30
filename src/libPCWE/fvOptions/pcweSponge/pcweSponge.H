@@ -160,6 +160,15 @@ class pcweSponge
         //- Time index at which the ramp was last rebuilt (moving meshes)
         label rampTimeIndex_;
 
+        //- Cached sigma/deltaT field [1/s^2]
+        volScalarField sigmaDt_;
+
+        //- Cached damping term -sigma (psi^n - psi^(n-1))/dt [m^2/s^3]
+        volScalarField damping_;
+
+        //- 1/deltaT for which sigmaDt_ was built
+        scalar sigmaDtCached_;
+
 
 protected:
 

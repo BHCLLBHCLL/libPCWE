@@ -82,62 +82,67 @@ void Foam::fv::pcweSponge::setRamp()
         }
         const polyPatch& pp = pbm[patchName_];
 
-        // Area-weighted plane of the patch (planar-patch assumption).
-        // NOTE boundary faceAreas() point OUT of the domain, so the
-        // signed distance n.(C - xref) is NEGATIVE for interior cells.
-        const vectorField& Sf = pp.faceAreas();
-        const vectorField& Cfp = pp.faceCentres();
-
-        vector n(Zero);
-        point xref(Zero);
-        scalar Atot(0);
-
-        forAll(Sf, i)
+        // In a decomposed mesh a rank may own no face of the patch;
+        // nothing to build there (the layer is empty on that rank)
+        if (pp.size() > 0)
         {
-            n += Sf[i];
-            xref += mag(Sf[i])*Cfp[i];
-            Atot += mag(Sf[i]);
-        }
+            // Area-weighted plane of the patch (planar-patch assumption).
+            // NOTE boundary faceAreas() point OUT of the domain, so the
+            // signed distance n.(C - xref) is NEGATIVE for interior cells.
+            const vectorField& Sf = pp.faceAreas();
+            const vectorField& Cfp = pp.faceCentres();
 
-        if (Atot <= VSMALL || mag(n) <= VSMALL)
-        {
-            FatalIOErrorInFunction(dict_)
-                << "Degenerate patch " << patchName_
-                << " (zero area or zero net normal)"
-                << exit(FatalIOError);
-        }
+            vector n(Zero);
+            point xref(Zero);
+            scalar Atot(0);
 
-        n /= mag(n);
-        xref /= Atot;
-
-        // Planarity check: strongly curved patches must use the radial
-        // geometry instead (this branch assumes a single plane)
-        scalar maxDev(0);
-        forAll(Cfp, i)
-        {
-            maxDev = max(maxDev, mag(n & (Cfp[i] - xref)));
-        }
-
-        if (maxDev > 0.05*thickness_)
-        {
-            WarningInFunction
-                << "Patch " << patchName_ << " deviates " << maxDev
-                << " m from its area-weighted plane; the normal sponge"
-                << " layer is an approximation. Use geometry radial for"
-                << " strongly curved patches." << endl;
-        }
-
-        // S signed distance (negative inside); ramp 0 at the inner edge
-        // (|d| = thickness) up to 1 at the patch (d = 0)
-        forAll(cells_, i)
-        {
-            const label celli = cells_[i];
-            const scalar d = n & (Cf[celli] - xref);
-
-            if (d < 0 && d > -thickness_)
+            forAll(Sf, i)
             {
-                const scalar s = 1.0 + d/thickness_;
-                ramp_[celli] = pow(s, nRamp_);
+                n += Sf[i];
+                xref += mag(Sf[i])*Cfp[i];
+                Atot += mag(Sf[i]);
+            }
+
+            if (Atot <= VSMALL || mag(n) <= VSMALL)
+            {
+                FatalIOErrorInFunction(dict_)
+                    << "Degenerate patch " << patchName_
+                    << " (zero area or zero net normal)"
+                    << exit(FatalIOError);
+            }
+
+            n /= mag(n);
+            xref /= Atot;
+
+            // Planarity check: strongly curved patches must use the radial
+            // geometry instead (this branch assumes a single plane)
+            scalar maxDev(0);
+            forAll(Cfp, i)
+            {
+                maxDev = max(maxDev, mag(n & (Cfp[i] - xref)));
+            }
+
+            if (maxDev > 0.05*thickness_)
+            {
+                WarningInFunction
+                    << "Patch " << patchName_ << " deviates " << maxDev
+                    << " m from its area-weighted plane; the normal sponge"
+                    << " layer is an approximation. Use geometry radial for"
+                    << " strongly curved patches." << endl;
+            }
+
+            // Signed distance (negative inside); ramp 0 at the inner edge
+            // (|d| = thickness) up to 1 at the patch (d = 0)
+            forAll(cells_, i)
+            {
+                const label celli = cells_[i];
+                const scalar d = n & (Cf[celli] - xref);
+
+                if (d < 0 && d > -thickness_)
+                {
+                    const scalar s = 1.0 + d/thickness_;
+                    ramp_[celli] = pow(s, nRamp_);
+                }
             }
         }
     }
@@ -174,7 +179,22 @@ Foam::fv::pcweSponge::pcweSponge
     thickness_(0),
     nRamp_(2),
     profile_("quadratic"),
-    rampTimeIndex_(-1)
+    rampTimeIndex_(-1),
+    sigmaDt_
+    (
+        mesh_.newIOobject(IOobject::scopedName(name_, "sigmaDt")),
+        mesh_,
+        dimensionedScalar("sigmaDt", dimless/sqr(dimTime), Zero),
+        fvPatchFieldBase::zeroGradientType()
+    ),
+    damping_
+    (
+        mesh_.newIOobject(IOobject::scopedName(name_, "damping")),
+        mesh_,
+        dimensionedScalar("damping", dimArea/pow3(dimTime), Zero),
+        fvPatchFieldBase::zeroGradientType()
+    ),
+    sigmaDtCached_(-1)
 {
     read(dict);
 }
@@ -250,6 +270,7 @@ bool Foam::fv::pcweSponge::read(const dictionary& dict)
     }
 
     setRamp();
+    sigmaDtCached_ = -1;
 
     return true;
 }
@@ -275,17 +296,6 @@ void Foam::fv::pcweSponge::addSup
         rampTimeIndex_ = mesh_.time().timeIndex();
     }
 
-    // sigma/deltaT with proper dimensions [1/s^2]
-    // (raw scalars would leave ramp_ dimensionless -> dimension error)
-    const dimensionedScalar sigmaDt
-    (
-        "sigmaDt",
-        dimless/sqr(dimTime),
-        sigmaMax_/mesh().time().deltaTValue()
-    );
-
-    const volScalarField coeff("spongeCoeff", ramp_*sigmaDt);
-
     // Fully explicit backward-Euler damping: sigma*(psi^n - psi^{n-1})/dt
     // added to the RHS of the wave equation.
     //
@@ -298,7 +308,39 @@ void Foam::fv::pcweSponge::addSup
     //
     // The explicit form is leapfrog-compatible; semi-implicit/centered
     // damping feeds the leapfrog computational mode and diverges.
-    eqn -= coeff*(psi.oldTime() - psi.oldTime().oldTime());
+    //
+    // Performance (2026-11-30, batch B): sigma/dt and the damping term are
+    // cached as member fields. Constructing them inside addSup allocated
+    // two full fields per sponge per time step (17 MB each on the fan mesh).
+
+    const scalar dtInv(1.0/mesh().time().deltaTValue());
+
+    if (sigmaDtCached_ != dtInv)
+    {
+        sigmaDt_ ==
+            ramp_*dimensionedScalar
+            (
+                "sigmaDt", dimless/sqr(dimTime), sigmaMax_*dtInv
+            );
+
+        sigmaDtCached_ = dtInv;
+    }
+
+    const volScalarField& psiN(psi.oldTime());
+    const volScalarField& psiNm1(psi.oldTime().oldTime());
+
+    damping_.primitiveFieldRef() =
+        sigmaDt_.primitiveField()
+       *(psiN.primitiveField() - psiNm1.primitiveField());
+
+    forAll(damping_.boundaryField(), patchi)
+    {
+        damping_.boundaryFieldRef()[patchi] =
+            sigmaDt_.boundaryField()[patchi]
+           *(psiN.boundaryField()[patchi] - psiNm1.boundaryField()[patchi]);
+    }
+
+    eqn -= damping_;
 }
 
 

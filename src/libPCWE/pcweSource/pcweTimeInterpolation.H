@@ -122,10 +122,17 @@ private:
         //- Original directory names for times_ (exact on-disk names)
         wordList timeNames_;
 
-        //- Currently loaded window: up to 4 snapshots
-        //  windowTimes_[i] <-> windowFields_[i]
+        //- Current interpolation window (ascending snapshot indices)
+        labelList windowIdx_;
+
+        //- Times of the current window: windowTimes_[i] <-> windowIdx_[i]
         scalarList windowTimes_;
-        PtrList<volScalarField> windowFields_;
+
+        //- Snapshot cache (ring): cacheIdx_[s] = snapshot index, or -1
+        labelList cacheIdx_;
+
+        //- Cached snapshot fields (parallel to cacheIdx_)
+        PtrList<volScalarField> cache_;
 
         //- Result field (reused across calls)
         mutable autoPtr<volScalarField> result_;
@@ -142,8 +149,15 @@ private:
         //- Scan dataDir_ for snapshot times
         void scanTimes();
 
-        //- Load the snapshot for index i into the window
-        void loadSnapshot(const label i);
+        //- Read snapshot i and return a newly allocated field
+        volScalarField* loadSnapshotPtr(const label i) const;
+
+        //- Make sure every snapshot of a idx is in the cache (evicting
+        //  entries that are no longer required), then set the window
+        void ensureCached(const labelList& idx);
+
+        //- Access a cached snapshot
+        const volScalarField& cachedField(const label id) const;
 
         //- Make sure the window covers the requested time
         void selectWindow(const scalar t);
