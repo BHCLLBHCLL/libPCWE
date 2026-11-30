@@ -1795,7 +1795,20 @@ $$ \frac{1}{c_0}\left(\frac{\partial\psi}{\partial t}+u_n\frac{\partial\psi}{\pa
 `.../openfoam_fanonly_steady_noise_pcwe`（8 核）。
 
 **目标**：PCWE 声压波动写入实例 `acousticData/`，与
-`FwhImpellers-time.dat` 在 BPF（7.3/14.6/21.9 kHz）量级与走势一致（±6 dB）。
+`FwhImpellers-time.dat` 在**真实叶片通过频率及其谐波**上量级与走势一致（±6 dB）。
+真实 BPF = 20 叶 × 转频 100 Hz（ω = 628.32 rad/s）= **2 kHz**，谐波 4 / 6 kHz。
+
+> **关于 7.3 kHz 的更正（2026-11-30）**
+>
+> 7.3 kHz **不是 BPF**。转子 20 叶、转频 ω/2π = 100 Hz，真实 BPF 为 2 kHz；
+> 7.3 kHz 对应 **73 次/转**，是旋转域（AMI 面权重误差 / 网格运动插值）产生的**数值伪峰**，
+> 14.6 / 21.9 kHz 为其谐波。`hf_compare/REPORT.md` §8（2026-11-23）已给出该结论：
+> 7.3 kHz 精确锁定 73/rev，且 AMI 权重误差同样出现在 73/rev。
+>
+> 因此该系列谱线**不作为对标目标**：PCWE 的源是体源压力时间导数、不经过 AMI 面积分，
+> 物理上不应复现该伪峰；若 PCWE 频谱同样在 73/rev 出现峰值，说明**源场本身**
+>（CFD 压力场或映射插值过程）带入了旋转域数值误差——此时应把它当作
+> **旋转域数值误差的诊断判据**，而不是需要匹配的物理音调。
 
 **已完成**：
 - `pcweTimeInterpolation` 修复三处硬伤：
@@ -1811,7 +1824,7 @@ $$ \frac{1}{c_0}\left(\frac{\partial\psi}{\partial t}+u_n\frac{\partial\psi}{\pa
 - `reconstructPar` → `pcweMapSources` → 8 核 `pcweFoam` → `acousticData/mic_noise-time.dat` 已打通；
 - **硬伤修复**：快照场名不可为 `source`（与 OpenFOAM/fvOptions 内部冲突致堆损坏），统一改为 `pcweSource`；
 - `PtrList::append`、`dims_.reset`、`timeNames_` 保留磁盘目录名；
-- **频谱现状（dx=6 mm）**：近场探针可见 BPF 能量，但传至 mic（~13 个波长）后高频被耗散，1–5 kHz 被启动瞬态主导；已改 dx=4 mm（PPW≈11.7）重跑对标。
+- **频谱现状（dx=6 mm）**：近场探针在低频段（含 2 kHz 真实 BPF）可见能量，但传至 mic（约 13 个波长）后高频被耗散，1–5 kHz 被启动瞬态主导；已改 dx=4 mm（PPW≈11.7）重跑对标。7.3 kHz 伪峰的判读见上方更正说明。
 
 ---
 
