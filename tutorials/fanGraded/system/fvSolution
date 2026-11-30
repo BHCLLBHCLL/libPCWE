@@ -1,11 +1,13 @@
-/*--------------------------------*- C++ -*----------------------------------*\
-| libPCWE: graded fan mesh                                                 |
-\*---------------------------------------------------------------------------*/
-FoamFile { version 2.0; format ascii; class dictionary; object fvSolution; }
-
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fvSolution;
+}
 solvers
 {
-    psia
+    "psia.*"
     {
         solver          PCG;
         preconditioner  DIC;

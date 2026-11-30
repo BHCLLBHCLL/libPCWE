@@ -71,12 +71,19 @@ else if (sourceType == "sinusoidalSphere")
 // second order in time, non-dissipative.
 // ------------------------------------------------------------------ //
 
-fvScalarMatrix psiaEqn
-(
-    fvm::d2dt2(psia)
-  - sqr(c0)*fvc::laplacian(psia)
- ==
-    source + fvOptions.d2dt2(psia)
-);
+if (usePML)
+{
+    #include "psiaEqnPML.H"
+}
+else
+{
+    fvScalarMatrix psiaEqn
+    (
+        fvm::d2dt2(psia)
+      - sqr(c0)*fvc::laplacian(psia)
+     ==
+        source + fvOptions.d2dt2(psia)
+    );
 
-psiaEqn.solve();
+    psiaEqn.solve();
+}

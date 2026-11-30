@@ -239,4 +239,6 @@ volScalarField theta
     dimensionedScalar("theta", dimArea/sqr(dimTime), Zero)
 );
 
+#include "pmlFields.H"
+
 #include "createFvOptions.H"
