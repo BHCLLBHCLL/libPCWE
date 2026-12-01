@@ -133,6 +133,7 @@ bool Foam::pcweCoupler::execute()
     if (runTime_.timeIndex() <= 1)
     {
         pOld_() == p;
+        Cold_() == mesh_.C();   // mesh velocity must cover exactly one step
         return true;
     }
 
