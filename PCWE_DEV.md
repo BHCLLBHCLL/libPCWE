@@ -2717,3 +2717,34 @@ Dp/Dt = ∂p/∂t|_x + u·∇p
 
 ---
 
+
+### C.12 2026-12-01：批次 P2（在线耦合，进行中）
+
+**已完成**
+
+- 新增函数对象 `pcweInSitu`（`src/libPCWE/functionObjects/pcweInSitu/`）：
+  - 构造时创建声学区域网格（`constant/acoustic/polyMesh`）与 `pcweSolver`；
+  - `execute()`：算 `S = −(dp/dt + U·∇p)`（运动学压力，v1 仅静态网格）、
+    `meshToMesh` 映射到声学网格、CFL 校验、`advance/computePa/monitor/writeObservers`；
+  - 词典项：`pField / uField / acousticRegion / mapInterval`。
+- 双区域算例骨架验证：默认区域（流场）+ `acoustic` 区域（`blockMesh -region acoustic` 生成），
+  用 cavity + icoFoam 试跑：**函数对象被成功构造**（日志出现 "creating acoustic region" 与声学网格的
+  "Cell size range"）。
+
+**发现的阻塞点（重要）**
+
+v2412 的求解器（icoFoam / pimpleFoam）**不会每步调用** `functionObjects().execute()`：
+`Time::run()` 只在**退出循环时**执行一次（Time.C:797）。因此函数对象构造成功但**从不执行**，
+没有 monitor/observer 输出。
+
+**结论与下一步**
+
+需要一个每步调用函数对象的驱动求解器：`pimplePcweFoam` = pimpleFoam 主循环（复用其
+`createFields.H`/`UEqn.H`/`pEqn.H`/`CourantNo.H`）+ 每步末尾
+`runTime.functionObjects().execute()`。这样：
+- 流场仍由标准 pimpleFoam 算法推进（不重写）；
+- 声学由 `pcweInSitu` 每步推进；
+- 算例只需在 `system/controlDict::functions` 中挂载该对象。
+
+---
+
