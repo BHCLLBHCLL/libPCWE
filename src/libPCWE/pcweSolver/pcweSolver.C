@@ -1,0 +1,943 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | libPCWE: PCWE aeroacoustics for OpenFOAM
+   \\    /   O peration     |
+    \\  /    A nd           |
+     \\/     M anipulation  |
+-------------------------------------------------------------------------------
+    Copyright (C) 2026 libPCWE contributors.
+-------------------------------------------------------------------------------
+License
+    This file is part of libPCWE.
+
+    libPCWE is free software: you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+\*---------------------------------------------------------------------------*/
+
+#include "pcweSolver.H"
+
+#include "fvCFD.H"
+#include "fvmD2dt2.H"
+
+#include <fstream>
+#include <sstream>
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+namespace Foam
+{
+
+// * * * * * * * * * * * * * * * * Private Member Functions  * * * * * * * * //
+
+autoPtr<volVectorField> pcweSolver::readUbar(fvMesh& mesh, const Time& runTime)
+{
+    IOobject UbarHeader
+    (
+        "Ubar",
+        runTime.timeName(),
+        mesh,
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE,
+        false
+    );
+
+    if (UbarHeader.typeHeaderOk<volVectorField>(true))
+    {
+        autoPtr<volVectorField> ptr(new volVectorField(UbarHeader, mesh));
+
+        Info<< "Convective correction: reading mean velocity Ubar"
+            << " (max |Ubar| = " << gMax(mag(ptr().primitiveField()))
+            << " m/s)" << endl;
+
+        return ptr;
+    }
+
+    Info<< "Convective correction: no Ubar field -> static medium" << endl;
+
+    return autoPtr<volVectorField>();
+}
+
+
+void pcweSolver::initialisePML()
+{
+    const dictionary& pmlDict = pcweProperties.subOrEmptyDict("pml");
+    usePML = pmlDict.getOrDefault<bool>("active", false);
+
+    if (!usePML)
+    {
+        return;
+    }
+
+    const scalar pmlL(pmlDict.get<scalar>("thickness"));
+    const scalar pmlSmax(pmlDict.get<scalar>("sigmaMax"));
+    const word pmlProfile(pmlDict.getOrDefault<word>("profile", "quadratic"));
+
+    const label nExp
+    (
+        pmlProfile == "linear" ? 1 : (pmlProfile == "cubic" ? 3 : 2)
+    );
+
+    Info<< "PML: thickness " << pmlL << " m, sigmaMax " << pmlSmax
+        << " 1/s, profile " << pmlProfile << endl;
+
+    auto makeComponent = [&](const word& name)
+    {
+        return autoPtr<volScalarField>::New
+        (
+            IOobject
+            (
+                name, runTime.timeName(), mesh,
+                IOobject::NO_READ, IOobject::NO_WRITE, true
+            ),
+            mesh,
+            dimensionedScalar(name, dimArea/dimTime, Zero)
+        );
+    };
+
+    psiaXPsl = makeComponent("psiaX");
+    psiaYPsl = makeComponent("psiaY");
+    psiaZPsl = makeComponent("psiaZ");
+    psiaXOldPsl = makeComponent("psiaXOld");
+    psiaYOldPsl = makeComponent("psiaYOld");
+    psiaZOldPsl = makeComponent("psiaZOld");
+
+    auto makeSigma = [&](const word& name, const direction cmpt)
+    {
+        autoPtr<volScalarField> sPtr
+        (
+            new volScalarField
+            (
+                IOobject
+                (
+                    name, runTime.timeName(), mesh,
+                    IOobject::NO_READ, IOobject::NO_WRITE, false
+                ),
+                mesh,
+                dimensionedScalar(name, dimless/dimTime, Zero)
+            )
+        );
+
+        const boundBox& bb = mesh.bounds();
+        const scalar lo(bb.min()[cmpt]);
+        const scalar hi(bb.max()[cmpt]);
+
+        if ((hi - lo) > 2.0*pmlL)
+        {
+            const vectorField& Cc = mesh.C();
+            scalarField& s = sPtr().primitiveFieldRef();
+
+            forAll(Cc, i)
+            {
+                const scalar d = min(Cc[i][cmpt] - lo, hi - Cc[i][cmpt]);
+
+                if (d < pmlL)
+                {
+                    s[i] = pmlSmax*Foam::pow((pmlL - d)/pmlL, nExp);
+                }
+            }
+        }
+
+        return sPtr;
+    };
+
+    sigmaXPsl = makeSigma("sigmaX", vector::X);
+    sigmaYPsl = makeSigma("sigmaY", vector::Y);
+    sigmaZPsl = makeSigma("sigmaZ", vector::Z);
+
+    label nLayerCells = 0;
+    for (const scalar s : sigmaXPsl().primitiveField())
+    {
+        if (s > 0) ++nLayerCells;
+    }
+    for (const scalar s : sigmaYPsl().primitiveField())
+    {
+        if (s > 0) ++nLayerCells;
+    }
+    for (const scalar s : sigmaZPsl().primitiveField())
+    {
+        if (s > 0) ++nLayerCells;
+    }
+
+    Info<< "PML: max sigma = (" << gMax(sigmaXPsl()) << ", "
+        << gMax(sigmaYPsl()) << ", " << gMax(sigmaZPsl()) << ") 1/s,"
+        << " layer cells = " << nLayerCells << endl;
+
+    auto makeDiag = [&](const word& name, const direction cmpt)
+    {
+        tensor T(Zero);
+        T(cmpt, cmpt) = 1;
+
+        return autoPtr<volTensorField>::New
+        (
+            IOobject
+            (
+                name, runTime.timeName(), mesh,
+                IOobject::NO_READ, IOobject::NO_WRITE, false
+            ),
+            mesh,
+            dimensionedTensor(name, dimless, T)
+        );
+    };
+
+    diagXPsl = makeDiag("diagX", vector::X);
+    diagYPsl = makeDiag("diagY", vector::Y);
+    diagZPsl = makeDiag("diagZ", vector::Z);
+
+    const dimensionedScalar zeroPsi("zeroPsi", psia.dimensions(), Zero);
+    psiaXPsl() == psia;
+    psiaYPsl() == zeroPsi;
+    psiaZPsl() == zeroPsi;
+    psiaXOldPsl() == psiaXPsl();
+    psiaYOldPsl() == psiaYPsl();
+    psiaZOldPsl() == psiaZPsl();
+}
+
+
+void pcweSolver::initialise()
+{
+    const dictionary& initDict
+    (
+        pcweProperties.subOrEmptyDict("initialisation")
+    );
+    const word initType(initDict.getOrDefault<word>("type", "none"));
+
+    if (initType == "uniform")
+    {
+        psia == dimensionedScalar
+        (
+            "init",
+            psia.dimensions(),
+            initDict.get<scalar>("value")
+        );
+    }
+    else if (initType == "gaussianPulse")
+    {
+        const vector x0(initDict.get<vector>("origin"));
+        const scalar sigma(initDict.get<scalar>("sigma"));
+        const scalar amp(initDict.getOrDefault<scalar>("amplitude", 1));
+
+        Info<< "Initialising Gaussian pulse: origin = " << x0
+            << ", sigma = " << sigma << ", amplitude = " << amp << endl;
+
+        const vectorField& Cc = mesh.C().field();
+        scalarField& psi = psia.primitiveFieldRef();
+
+        forAll(Cc, celli)
+        {
+            const scalar r2(magSqr(Cc[celli] - x0));
+            psi[celli] = amp*Foam::exp(-0.5*r2/(sigma*sigma));
+        }
+
+        psia.correctBoundaryConditions();
+    }
+    else if (initType != "none")
+    {
+        FatalIOErrorInFunction(initDict)
+            << "Unknown initialisation type " << initType
+            << ". Valid entries: none, uniform, gaussianPulse"
+            << exit(FatalIOError);
+    }
+
+    psia.oldTime() == psia;
+    psia.oldTime().oldTime() == psia;
+}
+
+
+// * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
+
+pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
+:
+    mesh(mesh),
+    runTime(runTime),
+    pcweProperties
+    (
+        IOobject
+        (
+            "pcweProperties",
+            runTime.constant(),
+            mesh,
+            IOobject::MUST_READ_IF_MODIFIED,
+            IOobject::NO_WRITE
+        )
+    ),
+    c0("c0", dimVelocity, pcweProperties),
+    rho0("rho0", dimDensity, pcweProperties),
+    maxAcousticCo(pcweProperties.getOrDefault<scalar>("maxAcousticCo", 0.4)),
+    fMax(pcweProperties.getOrDefault<scalar>("fMax", -1)),
+    waveSpeed(c0.value()),
+    dxMin(gMin(Foam::pow(mesh.V().field(), 1.0/3.0))),
+    dxMax(gMax(Foam::pow(mesh.V().field(), 1.0/3.0))),
+    psia
+    (
+        IOobject
+        (
+            "psia",
+            runTime.timeName(),
+            mesh,
+            IOobject::MUST_READ,
+            IOobject::AUTO_WRITE
+        ),
+        mesh
+    ),
+    pa
+    (
+        IOobject
+        (
+            "pa",
+            runTime.timeName(),
+            mesh,
+            IOobject::NO_READ,
+            IOobject::AUTO_WRITE
+        ),
+        mesh,
+        dimensionedScalar("pa", dimPressure, Zero)
+    ),
+    source
+    (
+        IOobject
+        (
+            "sourceTerm",
+            runTime.timeName(),
+            mesh,
+            IOobject::NO_READ,
+            IOobject::NO_WRITE
+        ),
+        mesh,
+        dimensionedScalar("sourceTerm", dimArea/pow3(dimTime), Zero)
+    ),
+    theta
+    (
+        IOobject
+        (
+            "theta",
+            runTime.timeName(),
+            mesh,
+            IOobject::NO_READ,
+            IOobject::NO_WRITE,
+            false
+        ),
+        mesh,
+        dimensionedScalar("theta", dimArea/sqr(dimTime), Zero)
+    ),
+    monitorInterval(max(pcweProperties.getOrDefault<label>("monitorInterval", 1), 1)),
+    fvOptions_(fv::options::New(mesh)),
+    sourceType(pcweProperties.subOrEmptyDict("source").getOrDefault<word>("type", "none")),
+    sourceAmplitude(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("amplitude", 0)),
+    sourceFrequency(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("frequency", 0)),
+    sourceOrigin(pcweProperties.subOrEmptyDict("source").getOrDefault<vector>("origin", vector::zero)),
+    sourceSigma(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("sigma", 0)),
+    sourceDuration(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("duration", 1e12)),
+    sourceRamp(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("rampTime", -1)),
+    UbarPtr(readUbar(mesh, runTime)),
+    UbarZero
+    (
+        IOobject
+        (
+            "UbarZero", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        mesh,
+        dimensionedVector("UbarZero", dimVelocity, Zero)
+    ),
+    Ubar(UbarPtr.valid() ? UbarPtr() : UbarZero),
+    phiConv
+    (
+        IOobject
+        (
+            "phiConv", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        fvc::interpolate(Ubar) & mesh.Sf()
+    ),
+    convectionScheme
+    (
+        pcweProperties.getOrDefault<word>("convectionScheme", "skew")
+    ),
+    convCorrection
+    (
+        IOobject
+        (
+            "convCorrection", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        mesh,
+        dimensionedScalar("convCorrection", dimArea/pow3(dimTime), Zero)
+    ),
+    usePML(false)
+{
+    Info<< "Cell size range: [" << dxMin << ", " << dxMax << "] m"
+        << "  -> dx_min/c0 = " << dxMin/c0.value() << " s" << endl;
+
+    if (!fvOptions_.optionList::size())
+    {
+        Info<< "No finite volume options present" << endl;
+    }
+
+    // Mapped source snapshots (type "field"): see pcweTimeInterpolation
+    if (sourceType == "field")
+    {
+        const dictionary& sourceDict
+        (
+            pcweProperties.subOrEmptyDict("source")
+        );
+
+        const bool sourceTimeDirs
+        (
+            sourceDict.getOrDefault<bool>("timeDirs", false)
+        );
+        const fileName sourceDir
+        (
+            sourceDict.getOrDefault<fileName>
+            (
+                "sourceDir",
+                "constant/sourceData"
+            )
+        );
+        const word sourceOrder
+        (
+            sourceDict.getOrDefault<word>("interpolation", "cubic")
+        );
+        const word sourceOutOfRange
+        (
+            sourceDict.getOrDefault<word>("outOfRange", "error")
+        );
+
+        sourceInterp.reset
+        (
+            new pcweTimeInterpolation
+            (
+                mesh,
+                sourceDir,
+                "pcweSource",
+                sourceOrder,
+                sourceTimeDirs,
+                sourceOutOfRange
+            )
+        );
+
+        if (sourceOutOfRange == "error")
+        {
+            const scalar tEnd(runTime.endTime().value());
+            const scalar tSrcLast(sourceInterp->tLast());
+            const scalar tol(0.5*runTime.deltaTValue());
+
+            if (tEnd > tSrcLast + tol)
+            {
+                FatalErrorInFunction
+                    << "endTime = " << tEnd
+                    << " s exceeds the last source snapshot at " << tSrcLast
+                    << " s." << nl
+                    << "Available source window: [" << sourceInterp->tFirst()
+                    << ", " << tSrcLast << "] s." << nl
+                    << "Shorten endTime, map more snapshots, or set" << nl
+                    << "    outOfRange  hold;   // or zero" << nl
+                    << "in pcweProperties::source to accept a clamped source."
+                    << exit(FatalError);
+            }
+        }
+    }
+
+    initialise();
+    initialisePML();
+}
+
+
+// * * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * //
+
+pcweSolver::~pcweSolver()
+{}
+
+
+// * * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * //
+
+void pcweSolver::updateSource()
+{
+    if (sourceType == "field")
+    {
+        source == sourceInterp->value(runTime.timeOutputValue());
+
+        const scalar rampT(max(sourceRamp, scalar(0)));
+
+        if (rampT > 0)
+        {
+            const scalar tau
+            (
+                (runTime.value() - sourceInterp->tFirst())/rampT
+            );
+
+            if (tau < 1)
+            {
+                const scalar f
+                (
+                    (tau <= 0)
+                  ? 0
+                  : 0.5*(1 - Foam::cos(constant::mathematical::pi*tau))
+                );
+
+                source *= f;
+            }
+        }
+    }
+    else if (sourceType == "sinusoidalSphere")
+    {
+        const scalar t = runTime.value();
+        const scalar f = sourceFrequency;
+        const scalar A = sourceAmplitude;
+
+        const vectorField& Cc = mesh.C().field();
+        scalarField& s = source.primitiveFieldRef();
+
+        scalar rampTime = sourceRamp;
+        if (rampTime < 0)
+        {
+            rampTime = (f > 0) ? 2.0/f : 0;
+        }
+        const scalar ramp = (t < rampTime) ? sqr(t/rampTime) : 1.0;
+
+        forAll(Cc, celli)
+        {
+            const scalar r2(magSqr(Cc[celli] - sourceOrigin));
+
+            s[celli] =
+                (t <= sourceDuration && sourceSigma > 0)
+              ? A*ramp
+               *Foam::sin(2*constant::mathematical::pi*f*t)
+               *Foam::exp(-0.5*r2/(sourceSigma*sourceSigma))
+              : 0;
+        }
+
+        source.correctBoundaryConditions();
+    }
+}
+
+
+void pcweSolver::setSource(const volScalarField& S)
+{
+    source == S;
+    source.correctBoundaryConditions();
+}
+
+
+void pcweSolver::advance()
+{
+    if (runTime.timeIndex() == 1)
+    {
+        volScalarField& psi0 = psia.oldTime();
+        volScalarField& psim1 = psia.oldTime().oldTime();
+
+        psim1 ==
+            psi0 + 0.5*sqr(runTime.deltaT())*sqr(c0)*fvc::laplacian(psi0);
+    }
+
+    if (usePML)
+    {
+        volScalarField& X = psiaXPsl();
+        volScalarField& Y = psiaYPsl();
+        volScalarField& Z = psiaZPsl();
+        volScalarField& Xold = psiaXOldPsl();
+        volScalarField& Yold = psiaYOldPsl();
+        volScalarField& Zold = psiaZOldPsl();
+
+        const volScalarField& sigmaX = sigmaXPsl();
+        const volScalarField& sigmaY = sigmaYPsl();
+        const volScalarField& sigmaZ = sigmaZPsl();
+
+        const dimensionedScalar dtS("dt", dimTime, runTime.deltaTValue());
+        const dimensionedScalar dt2S
+        (
+            "dt2", sqr(dimTime), sqr(runTime.deltaTValue())
+        );
+
+        const volScalarField lapX(fvc::laplacian(diagXPsl(), psia));
+        const volScalarField lapY(fvc::laplacian(diagYPsl(), psia));
+        const volScalarField lapZ(fvc::laplacian(diagZPsl(), psia));
+
+        volScalarField Xnew
+        (
+            "psiaXNew",
+            2.0*X - Xold
+          + dt2S*sqr(c0)*lapX
+          - sigmaX*dtS*(X - Xold)
+          + dt2S*source
+        );
+
+        volScalarField Ynew
+        (
+            "psiaYNew",
+            2.0*Y - Yold
+          + dt2S*sqr(c0)*lapY
+          - sigmaY*dtS*(Y - Yold)
+        );
+
+        volScalarField Znew
+        (
+            "psiaZNew",
+            2.0*Z - Zold
+          + dt2S*sqr(c0)*lapZ
+          - sigmaZ*dtS*(Z - Zold)
+        );
+
+        Xold == X;
+        Yold == Y;
+        Zold == Z;
+
+        X == Xnew;
+        Y == Ynew;
+        Z == Znew;
+
+        psia == X + Y + Z;
+        psia.correctBoundaryConditions();
+    }
+    else
+    {
+        fvScalarMatrix psiaEqn
+        (
+            fvm::d2dt2(psia)
+          - sqr(c0)*fvc::laplacian(psia)
+         ==
+            source + fvOptions_.d2dt2(psia)
+        );
+
+        if (UbarPtr.valid())
+        {
+            const volScalarField& psiN = psia.oldTime();
+            const volScalarField& psiNm1 = psia.oldTime().oldTime();
+
+            const volScalarField dpsidt
+            (
+                "dpsidt",
+                (psiN - psiNm1)/runTime.deltaT()
+            );
+
+            const volScalarField gradPsi("gradPsi", Ubar & fvc::grad(psia));
+
+            if (convectionScheme == "plain")
+            {
+                convCorrection =
+                    2.0*(Ubar & fvc::grad(dpsidt))
+                  + (Ubar & fvc::grad(gradPsi));
+            }
+            else
+            {
+                convCorrection =
+                    2.0*0.5
+                   *(
+                        (Ubar & fvc::grad(dpsidt))
+                      + fvc::div(phiConv*fvc::interpolate(dpsidt))
+                    )
+                  + 0.5
+                   *(
+                        (Ubar & fvc::grad(gradPsi))
+                      + fvc::div(phiConv*fvc::interpolate(gradPsi))
+                    );
+            }
+
+            psiaEqn += convCorrection;
+        }
+
+        psiaEqn.solve();
+    }
+}
+
+
+void pcweSolver::computePa()
+{
+    if (runTime.timeIndex() >= 2)
+    {
+        pa =
+            rho0
+           *(
+                1.5*psia
+              - 2.0*psia.oldTime()
+              + 0.5*psia.oldTime().oldTime()
+            )/runTime.deltaT();
+    }
+    else
+    {
+        pa = rho0*fvc::ddt(psia);
+    }
+
+    pa.correctBoundaryConditions();
+}
+
+
+void pcweSolver::monitor()
+{
+    const scalar maxPsi = gMax(mag(psia.primitiveField()));
+
+    if (!finite(maxPsi))
+    {
+        FatalErrorInFunction
+            << "Non-finite psi detected: max|psia| = " << maxPsi
+            << " at time " << runTime.timeName()
+            << abort(FatalError);
+    }
+
+    const bool monitorNow
+    (
+        monitorInterval <= 1
+     || (runTime.timeIndex() % monitorInterval) == 0
+    );
+
+    if (!monitorNow)
+    {
+        return;
+    }
+
+    if (runTime.timeIndex() >= 2)
+    {
+        theta == (psia - psia.oldTime().oldTime())/(2.0*runTime.deltaT());
+    }
+    else
+    {
+        theta == pa/rho0;
+    }
+
+    const scalar c0Sqr = sqr(c0.value());
+
+    const scalar energy =
+        gSum
+        (
+            mesh.V().field()
+           *(
+                0.5*sqr(theta.primitiveField())/c0Sqr
+              + 0.5*magSqr(fvc::grad(psia)().primitiveField())
+            )
+        )/rho0.value();
+
+    const scalar maxPa = gMax(mag(pa.primitiveField()));
+
+    if (!finite(maxPa))
+    {
+        FatalErrorInFunction
+            << "Non-finite pa detected: max|pa| = " << maxPa
+            << " at time " << runTime.timeName()
+            << abort(FatalError);
+    }
+
+    static scalar energy0 = -1;
+    if (energy0 < 0)
+    {
+        energy0 = (energy > 0) ? energy : 1;
+    }
+
+    if (Pstream::master())
+    {
+        static autoPtr<OFstream> monitorFile;
+
+        if (!monitorFile)
+        {
+            const fileName monitorPath
+            (
+                mesh.time().globalPath()/"postProcessing/pcweMonitor"
+            );
+            mkDir(monitorPath);
+
+            const fileName monitorFilepath(monitorPath/"monitor.dat");
+            const bool writeHeader(!isFile(monitorFilepath));
+
+            monitorFile = autoPtr<OFstream>::New
+            (
+                monitorFilepath,
+                IOstreamOption::ASCII,
+                IOstreamOption::APPEND
+            );
+
+            if (writeHeader)
+            {
+                (*monitorFile)()
+                    << "# time deltaT Co energy E/E0 maxPsi maxPa" << nl;
+            }
+        }
+
+        (*monitorFile)()
+            << runTime.timeName() << ' '
+            << runTime.deltaTValue() << ' '
+            << waveSpeed*runTime.deltaTValue()/dxMin << ' '
+            << energy << ' '
+            << energy/energy0 << ' '
+            << maxPsi << ' '
+            << maxPa << nl;
+    }
+}
+
+
+void pcweSolver::writeObservers()
+{
+    const dictionary& obsDict = pcweProperties.subOrEmptyDict("observers");
+
+    if (obsDict.empty())
+    {
+        return;
+    }
+
+    const fileName dataDir
+    (
+        pcweProperties.getOrDefault<fileName>
+        (
+            "acousticDataDir",
+            "../acousticData"
+        )
+    );
+
+    fileName absDir = dataDir;
+    absDir.expand();
+    if (!absDir.isAbsolute())
+    {
+        absDir =
+            mesh.time().rootPath()
+           /mesh.time().globalCaseName()
+           /absDir;
+    }
+
+    if (Pstream::master())
+    {
+        mkDir(absDir);
+    }
+
+    static PtrList<OFstream> streams;
+    static scalarList lastWritten;
+
+    if (Pstream::master() && !streams.size())
+    {
+        streams.setSize(obsDict.size());
+        lastWritten.setSize(obsDict.size());
+        forAll(lastWritten, i)
+        {
+            lastWritten[i] = -GREAT;
+        }
+    }
+
+    label obsI = 0;
+
+    for (const entry& e : obsDict)
+    {
+        if (!e.isDict())
+        {
+            ++obsI;
+            continue;
+        }
+
+        const dictionary& od = e.dict();
+        const word name = e.keyword();
+        const point loc = od.get<point>("position");
+
+        scalar pSamp = 0;
+        label nFound = 0;
+
+        const label celli = mesh.findCell(loc);
+        if (celli >= 0)
+        {
+            pSamp = pa[celli];
+            nFound = 1;
+        }
+
+        reduce(nFound, sumOp<label>());
+        reduce(pSamp, sumOp<scalar>());
+
+        if (nFound > 1)
+        {
+            pSamp /= nFound;
+        }
+
+        if (Pstream::master())
+        {
+            const fileName outFile(absDir/(name + "-time.dat"));
+
+            if (!streams.set(obsI))
+            {
+                const bool writeHeader
+                (
+                    !isFile(outFile) || fileSize(outFile) == 0
+                );
+
+                streams.set
+                (
+                    obsI,
+                    new OFstream
+                    (
+                        outFile,
+                        IOstreamOption::ASCII,
+                        IOstreamOption::APPEND
+                    )
+                );
+
+                scalar tLast(-GREAT);
+
+                if (!writeHeader)
+                {
+                    std::ifstream in(outFile.c_str());
+                    std::string line;
+
+                    while (std::getline(in, line))
+                    {
+                        if (line.empty() || line[0] == '#')
+                        {
+                            continue;
+                        }
+
+                        std::istringstream iss(line);
+                        scalar t = 0;
+                        if (iss >> t)
+                        {
+                            tLast = max(tLast, t);
+                        }
+                    }
+                }
+
+                lastWritten[obsI] = tLast;
+
+                if (writeHeader)
+                {
+                    streams[obsI]
+                        << "# PCWE (pcweFoam) observer pressure"
+                        << " - libAcoustics format" << nl
+                        << "# Time " << name << "_pFluct" << nl;
+                }
+            }
+
+            const scalar tNow(runTime.timeOutputValue());
+
+            if (tNow > lastWritten[obsI] + 0.25*runTime.deltaTValue())
+            {
+                streams[obsI]
+                    << runTime.timeName() << ' ' << pSamp << nl;
+
+                lastWritten[obsI] = tNow;
+
+                streams[obsI].flush();
+            }
+        }
+
+        ++obsI;
+    }
+}
+
+
+scalar pcweSolver::courant() const
+{
+    return (dxMin > 0) ? waveSpeed*runTime.deltaTValue()/dxMin : 0;
+}
+
+
+scalar pcweSolver::maxDeltaT() const
+{
+    scalar dtMax = (dxMin > 0) ? maxAcousticCo*dxMin/waveSpeed : GREAT;
+
+    if (fMax > 0)
+    {
+        dtMax = min(dtMax, 1.0/(20.0*fMax));
+    }
+
+    return dtMax;
+}
+
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+} // End namespace Foam
+
+// ************************************************************************* //

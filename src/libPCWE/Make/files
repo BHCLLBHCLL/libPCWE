@@ -1,5 +1,6 @@
 boundaryConditions/pcweAdvective/pcweAdvectiveFvPatchFields.C
 fvOptions/pcweSponge/pcweSponge.C
 pcweSource/pcweTimeInterpolation.C
+pcweSolver/pcweSolver.C
 
 LIB = $(FOAM_USER_LIBBIN)/libPCWE

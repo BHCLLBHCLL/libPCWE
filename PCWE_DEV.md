@@ -2638,7 +2638,7 @@ Dp/Dt = ∂p/∂t|_x + u·∇p
 | 阶段 | 内容 | 验收 |
 |------|------|------|
 | P0 ✅ | 3D 有源路径核查（原判为异常，实测**非 bug**）| 3D 解析源：429 步后主麦 max\|pa\| = **1.72 Pa**，到达时刻与 0.59 m/343 m/s = 1.72 ms 一致 |
-| P1 | 抽取 `pcweSolver`，`pcweFoam` 改薄壳 | T1–T6 全 PASS，离线结果逐位一致 |
+| P1 ✅ | 抽取 `pcweSolver`，`pcweFoam` 改薄壳 | T1–T6 全 PASS；风扇算例 CFL 0.40016667 与重构前逐位一致；PML R 3.261e-02 与重构前一致 |
 | P2 | `pcweInSitu` 最小版：第二套网格 + 静态映射 + 子循环 | 1D/2D 解析算例与离线结果误差 < 1% |
 | P3 | 源项动网格修正 + 转子区处理 | 风扇算例近场/远场频谱与 FWH 对比，BPF 幅值误差 < 2 dB |
 | P4 | 算例改造（自带流场）| `Allrun` 一条命令完成 0→0.1 s 流场+声场 |
@@ -2684,6 +2684,36 @@ Dp/Dt = ∂p/∂t|_x + u·∇p
 | P4 | 2 |
 | P5 | 2 |
 | **合计** | **≈18–19 人日** |
+
+---
+
+
+### C.11 2026-12-01：批次 P1（抽取 pcweSolver）
+
+**改动**
+
+- 新增 `src/libPCWE/pcweSolver/pcweSolver.{H,C}`：声学核心类，拥有
+  `psia/pa/source/theta`、海绵 fvOptions、源配置（field/sinusoidalSphere）、
+  对流修正、PML 分量场、监测与观察点写出；
+- `pcweFoam.C` 改为薄壳：时间循环 + `updateSource / advance / computePa / monitor / writeObservers`；
+- 源插值（`pcweTimeInterpolation`）与 endTime 校验移入类构造函数；
+- 自适应 Δt 仍留在驱动层（`readTimeControls.H` + `maxDeltaT()`）。
+
+**等价性验证**
+
+| 项 | 重构前 | 重构后 |
+|----|--------|--------|
+| T1–T6 | 全 PASS | 全 PASS（数值逐位相同：0.528965208 / 0.3287267528 / 1.029 / 1.3895、0.7900）|
+| 风扇算例 30 步 CFL | 0.40016667 | 0.40016667 |
+| PML 1D（L=0.9，σ=20，cubic）| R = 3.26% | R = **3.261×10⁻²** |
+
+**踩坑记录**
+
+1. `fvOptions` 在 v2412 中已改为 `fv::options`（`fv::options::New(mesh)` 返回引用），
+   头文件里的旧名不可用；
+2. `readTimeControls.H` 是对**已声明变量**赋值，必须先声明 `adjustTimeStep/maxCo/maxDeltaT`；
+3. 把 `setRootCaseLists.H` 等代码片段误放在 `main()` 之外会导致 "expected constructor" 类报错；
+4. 源插值对象最初漏建，T4 直接 core dump —— 说明回归测试对这类"构造函数漏项"有效。
 
 ---
 

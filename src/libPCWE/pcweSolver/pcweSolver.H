@@ -1,0 +1,229 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | libPCWE: PCWE aeroacoustics for OpenFOAM
+   \\    /   O peration     |
+    \\  /    A nd           |
+     \\/     M anipulation  |
+-------------------------------------------------------------------------------
+    Copyright (C) 2026 libPCWE contributors.
+-------------------------------------------------------------------------------
+License
+    This file is part of libPCWE.
+
+    libPCWE is free software: you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+Class
+    Foam::pcweSolver
+
+Description
+    Reusable PCWE acoustic core: owns the acoustic potential, the acoustic
+    pressure, the volumetric source and the auxiliary fields, and advances
+    the wave equation by one time step.
+
+    Extracted from pcweFoam (2026-12-01, P1 of the in-situ plan in
+    PCWE_DEV.md section 16) so that the standalone solver and the coupled
+    solver share one implementation.
+
+SourceFiles
+    pcweSolver.C
+
+\*---------------------------------------------------------------------------*/
+
+#ifndef pcweSolver_H
+#define pcweSolver_H
+
+#include "fvMesh.H"
+#include "fvOptions.H"
+#include "IOdictionary.H"
+#include "volFields.H"
+#include "surfaceFields.H"
+#include "autoPtr.H"
+#include "pcweTimeInterpolation.H"
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+namespace Foam
+{
+
+/*---------------------------------------------------------------------------*\
+                         Class pcweSolver Declaration
+\*---------------------------------------------------------------------------*/
+
+class pcweSolver
+{
+    // Private data
+
+        //- Mesh (acoustic mesh)
+        fvMesh& mesh;
+
+        //- Time
+        const Time& runTime;
+
+        //- Acoustic properties dictionary
+        IOdictionary pcweProperties;
+
+        //- Ambient speed of sound [m/s]
+        dimensionedScalar c0;
+
+        //- Ambient density [kg/m^3]
+        dimensionedScalar rho0;
+
+        //- Maximum acoustic Courant number
+        scalar maxAcousticCo;
+
+        //- Highest frequency of interest [Hz] (<= 0: not used)
+        scalar fMax;
+
+        //- Wave speed used in the Courant number
+        scalar waveSpeed;
+
+        //- Minimum / maximum cell size [m]
+        scalar dxMin;
+        scalar dxMax;
+
+        //- Acoustic scalar potential [m^2/s]
+        volScalarField psia;
+
+        //- Acoustic pressure [Pa]
+        volScalarField pa;
+
+        //- Volumetric source [m^2/s^3]
+        volScalarField source;
+
+        //- Auxiliary theta = D(psi)/Dt
+        volScalarField theta;
+
+        //- Monitor interval [steps]
+        label monitorInterval;
+
+        //- Finite volume options (sponges)
+        fv::options& fvOptions_;
+
+        //- Source configuration
+        word sourceType;
+        scalar sourceAmplitude;
+        scalar sourceFrequency;
+        vector sourceOrigin;
+        scalar sourceSigma;
+        scalar sourceDuration;
+        scalar sourceRamp;
+        autoPtr<pcweTimeInterpolation> sourceInterp;
+
+        //- Mean flow for the convective correction
+        autoPtr<volVectorField> UbarPtr;
+        volVectorField UbarZero;
+        const volVectorField& Ubar;
+        surfaceScalarField phiConv;
+        word convectionScheme;
+        volScalarField convCorrection;
+
+        //- Split-field PML
+        bool usePML;
+        autoPtr<volScalarField> psiaXPsl;
+        autoPtr<volScalarField> psiaYPsl;
+        autoPtr<volScalarField> psiaZPsl;
+        autoPtr<volScalarField> psiaXOldPsl;
+        autoPtr<volScalarField> psiaYOldPsl;
+        autoPtr<volScalarField> psiaZOldPsl;
+        autoPtr<volScalarField> sigmaXPsl;
+        autoPtr<volScalarField> sigmaYPsl;
+        autoPtr<volScalarField> sigmaZPsl;
+        autoPtr<volTensorField> diagXPsl;
+        autoPtr<volTensorField> diagYPsl;
+        autoPtr<volTensorField> diagZPsl;
+
+    // Private Member Functions
+
+        //- Read the optional mean-flow field
+        static autoPtr<volVectorField> readUbar(fvMesh& mesh, const Time& runTime);
+
+        //- Create the split-field PML fields
+        void initialisePML();
+
+        //- Apply the initial condition from pcweProperties::initialisation
+        void initialise();
+
+        //- Disallow default bitwise copy construction
+        pcweSolver(const pcweSolver&) = delete;
+
+        //- Disallow default bitwise assignment
+        void operator=(const pcweSolver&) = delete;
+
+
+public:
+
+    // Constructors
+
+        //- Construct from mesh and time (reads constant/pcweProperties)
+        pcweSolver(fvMesh& mesh, const Time& runTime);
+
+
+    //- Destructor
+    ~pcweSolver();
+
+
+    // Member Functions
+
+        //- Update the source field from the dictionary configuration
+        //  (field / sinusoidalSphere / none)
+        void updateSource();
+
+        //- Set the source field directly (in-situ coupling)
+        void setSource(const volScalarField& S);
+
+        //- Advance the acoustic field by one time step
+        void advance();
+
+        //- Update the acoustic pressure from the potential
+        void computePa();
+
+        //- Energy/extremes monitor + NaN guard
+        void monitor();
+
+        //- Write the observer time series
+        void writeObservers();
+
+        //- Maximum stable time step from the acoustic CFL
+        scalar maxDeltaT() const;
+
+        //- Acoustic Courant number for the current time step
+        scalar courant() const;
+
+
+    // Access
+
+        const volScalarField& psiaField() const { return psia; }
+        volScalarField& psiaField() { return psia; }
+
+        const volScalarField& paField() const { return pa; }
+        volScalarField& paField() { return pa; }
+
+        const volScalarField& sourceField() const { return source; }
+        volScalarField& sourceField() { return source; }
+
+        const IOdictionary& properties() const { return pcweProperties; }
+
+        scalar c0Value() const { return c0.value(); }
+        scalar rho0Value() const { return rho0.value(); }
+        scalar maxAcousticCoValue() const { return maxAcousticCo; }
+        scalar fMaxValue() const { return fMax; }
+        scalar waveSpeedValue() const { return waveSpeed; }
+        scalar dxMinValue() const { return dxMin; }
+        scalar dxMaxValue() const { return dxMax; }
+
+        const fvMesh& meshRef() const { return mesh; }
+};
+
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+} // End namespace Foam
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+#endif
+
+// ************************************************************************* //
