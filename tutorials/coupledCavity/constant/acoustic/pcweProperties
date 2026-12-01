@@ -1,0 +1,12 @@
+FoamFile { version 2.0; format ascii; class dictionary; object pcweProperties; }
+c0              343;
+rho0            1.206;
+maxAcousticCo   0.4;
+monitorInterval 10;
+initialisation { type none; }
+source { type none; }
+acousticDataDir "acousticData";
+observers
+{
+    mic1 { position (0.20 0.20 0.20); }
+}

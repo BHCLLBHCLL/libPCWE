@@ -1,0 +1,14 @@
+#!/bin/sh
+#------------------------------------------------------------------------------
+# libPCWE tutorial: coupledCavity
+#   pimplePcweFoam: flow (cavity) + in-situ PCWE acoustics in one run
+#------------------------------------------------------------------------------
+cd "${0%/*}" || exit 1
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+export PATH="/home/ubuntu/programs/libPCWE/platforms/bin:${PATH:-}"
+export LD_LIBRARY_PATH="/home/ubuntu/programs/libPCWE/platforms/lib:${LD_LIBRARY_PATH:-}"
+
+runApplication blockMesh
+runApplication blockMesh -region acoustic
+runApplication pimplePcweFoam

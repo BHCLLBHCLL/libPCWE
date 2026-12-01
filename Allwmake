@@ -19,9 +19,11 @@ fi
 
 wmake src/libPCWE
 wmake applications/solvers/pcweFoam
+wmake applications/solvers/pimplePcweFoam
 wmake applications/utilities/pcweMapSources
 
 echo "libPCWE build complete:"
 echo "  library : $FOAM_USER_LIBBIN/libPCWE.so"
 echo "  solver  : $FOAM_USER_APPBIN/pcweFoam"
+echo "  solver  : $FOAM_USER_APPBIN/pimplePcweFoam"
 echo "  utility : $FOAM_USER_APPBIN/pcweMapSources"

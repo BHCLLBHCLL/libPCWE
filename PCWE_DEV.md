@@ -2748,3 +2748,41 @@ v2412 的求解器（icoFoam / pimpleFoam）**不会每步调用** `functionObje
 
 ---
 
+
+### C.13 2026-12-01：批次 P2（流场-声场同进程耦合）
+
+**新增**
+
+- `Foam::pcweCoupler`（`src/libPCWE/pcweCoupler/`）：一步耦合
+  - `S = −(∂p/∂t + U·∇p)`（运动学压力；v1 静态网格），
+  - `meshToMesh`（cellVolumeWeight，**关闭 patch 插值**）映射到声学区域，
+  - `pcweSolver::advance/computePa/monitor/writeObservers`；
+- `pimplePcweFoam`（`applications/solvers/pimplePcweFoam/`）：pimpleFoam 主循环 +
+  每步调用 `pcweCoupler`；算例在 `controlDict::pcweInSitu` 配置；
+- 教程 `tutorials/coupledCavity`（cavity + 0.4 m 声学区域，20 mm）。
+
+**为什么不用函数对象**
+
+v2412 的 icoFoam/pimpleFoam **不调用** `functionObjects().execute()`（`Time::run()` 只在退出时执行一次，
+且函数对象列表在首步前为空），因此 `pcweInSitu` 函数对象构造成功但永不执行。
+改为**求解器直接持有 coupler**，这是确定可控的路径；函数对象代码保留，供会执行函数对象的求解器使用。
+
+**验证（cavity，20 步，Δt=1e-5）**
+
+| 项 | 结果 |
+|----|------|
+| 流场 | 20 步正常，Co ≈ 0.004 |
+| 声学 Courant | 0.1715（< 0.4）|
+| max\|pa\| | **0.0508 Pa @ t=1e-4**（由 cavity 压力脉动驱动）|
+| 观察点 | `acousticData/mic1-time.dat` 按步写出 |
+| 监测 | `postProcessing/pcweMonitor/monitor.dat` 正常 |
+
+**已踩的坑**
+
+1. `meshToMesh` 默认要求源/目标 patch 同名 → 传 `interpAllPatches=false` 只映射单元值；
+2. 源项量纲：除以**标量** dt 不改变量纲，必须用 `dimensionedScalar`（否则 [0 2 -2] vs [0 2 -3] 报错）；
+3. pimpleFoam 需要 `PIMPLE` 字典里的 `pRefCell/pRefPoint/pRefValue`、`UFinal` 求解器条目、
+   `div((nuEff*dev2(T(grad(U)))))` 格式，以及 `transportModel`/`turbulenceProperties`（cavity 教程缺）。
+
+---
+

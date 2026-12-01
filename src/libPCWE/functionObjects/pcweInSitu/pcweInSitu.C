@@ -70,7 +70,9 @@ void Foam::functionObjects::pcweInSitu::initialise()
         (
             mesh_,
             acMeshPtr_(),
-            meshToMesh::interpolationMethod::imCellVolumeWeight
+            meshToMesh::interpolationMethod::imCellVolumeWeight,
+            meshToMesh::procMapMethod::pmAABB,
+            false   // interpAllPatches: cell values only
         )
     );
 
@@ -165,7 +167,9 @@ bool Foam::functionObjects::pcweInSitu::execute()
             (
                 mesh_,
                 acMeshPtr_(),
-                meshToMesh::interpolationMethod::imCellVolumeWeight
+                meshToMesh::interpolationMethod::imCellVolumeWeight,
+                meshToMesh::procMapMethod::pmAABB,
+                false   // interpAllPatches: cell values only
             )
         );
     }
