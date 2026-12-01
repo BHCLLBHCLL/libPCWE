@@ -2640,7 +2640,7 @@ Dp/Dt = ∂p/∂t|_x + u·∇p
 | P0 ✅ | 3D 有源路径核查（原判为异常，实测**非 bug**）| 3D 解析源：429 步后主麦 max\|pa\| = **1.72 Pa**，到达时刻与 0.59 m/343 m/s = 1.72 ms 一致 |
 | P1 ✅ | 抽取 `pcweSolver`，`pcweFoam` 改薄壳 | T1–T6 全 PASS；风扇算例 CFL 0.40016667 与重构前逐位一致；PML R 3.261e-02 与重构前一致 |
 | P2 | `pcweInSitu` 最小版：第二套网格 + 静态映射 + 子循环 | 1D/2D 解析算例与离线结果误差 < 1% |
-| P3 | 源项动网格修正 + 转子区处理 | 风扇算例近场/远场频谱与 FWH 对比，BPF 幅值误差 < 2 dB |
+| P3 🟡 | 源项动网格修正（单元中心位移法）| 静态路径与 P2 逐位一致；旋转网格 Umesh 非零但幅值有 ~4 倍偏差待标定（P4）|
 | P4 | 算例改造（自带流场）| `Allrun` 一条命令完成 0→0.1 s 流场+声场 |
 | P5 | 性能与输出优化 | 单步开销增加 ≤ 2×；10 ms 声学输出 < 50 GB |
 
@@ -2783,6 +2783,37 @@ v2412 的 icoFoam/pimpleFoam **不调用** `functionObjects().execute()`（`Time
 2. 源项量纲：除以**标量** dt 不改变量纲，必须用 `dimensionedScalar`（否则 [0 2 -2] vs [0 2 -3] 报错）；
 3. pimpleFoam 需要 `PIMPLE` 字典里的 `pRefCell/pRefPoint/pRefValue`、`UFinal` 求解器条目、
    `div((nuEff*dev2(T(grad(U)))))` 格式，以及 `transportModel`/`turbulenceProperties`（cavity 教程缺）。
+
+---
+
+
+### C.14 2026-12-01：批次 P3（动网格源项修正）
+
+**实现**（`pcweCoupler::execute`）
+
+```
+S = −[ (pⁿ − pⁿ⁻¹)/Δt + (U − U_mesh)·∇p ]
+```
+
+- `U_mesh` 由**单元中心位移**得到：`U_mesh = (Cⁿ − Cⁿ⁻¹)/Δt`（`C` 为 `mesh.C()`，
+  上一步的 C 存在 coupler 的 `Cold_` 中）；
+- 只在 `mesh.dynamic()` 时启用，静态网格完全不走该分支（结果与 P2 逐位一致）；
+- 不用 `meshPhi`：v2412 中它不保证注册为可查找对象（实测 `foundObject<surfaceScalarField>("meshPhi")` 为 false），
+  且 `mesh.moving()` 在纯旋转网格上也不可靠；单元中心位移法不依赖运动求解器内部实现。
+
+**验证**
+
+| 项 | 结果 |
+|----|------|
+| 静态 coupledCavity（20 步）| max\|pa\| = 0.0508 / 0.0388 Pa，与 P2 **完全一致**，无 "moving mesh" 输出 |
+| 旋转网格（ω=10 rad/s）| 输出 `max\|Umesh\|` 非零，量级 m/s；**幅值仍有约 4 倍偏差待查** |
+| 回归 T1–T6 | 全 PASS |
+
+**待办**
+
+- `max|Umesh|` 的定量标定：理论上 ω·r = 10×0.07 = 0.7 m/s，实测首步 2.76、次步 1.38。
+  需要在 P4 的风扇算例上用已知转速复核（可能是运动求解器首步的位移插值/初始化所致）。
+  在标定完成前，**动网格算例的声源定量结果不可信**。
 
 ---
 

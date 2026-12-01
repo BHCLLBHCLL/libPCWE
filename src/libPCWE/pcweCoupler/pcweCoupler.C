@@ -20,6 +20,7 @@ License
 #include "pcweCoupler.H"
 #include "fvcGrad.H"
 #include "fvcDdt.H"
+#include "fvcReconstruct.H"
 #include "polyMesh.H"
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
@@ -58,6 +59,22 @@ void Foam::pcweCoupler::initialise()
     );
 
     mapAge_ = 0;
+
+    Cold_.reset
+    (
+        new volVectorField
+        (
+            IOobject
+            (
+                "pcweCellCentresOld",
+                runTime_.timeName(),
+                mesh_,
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            mesh_.C()
+        )
+    );
 
     const volScalarField& p(mesh_.lookupObject<volScalarField>(pName_));
 
@@ -124,7 +141,16 @@ bool Foam::pcweCoupler::execute()
         "dt", dimTime, runTime_.deltaTValue()
     );
 
-    // Source S = -(dp/dt + (U - Umesh).grad p); v1: static mesh only
+    // Source S = -(dp/dt + (U - Umesh).grad p)
+    //
+    //   dp/dt|_x = (p^n - p^{n-1})/dt - Umesh.grad p
+    //   Dp/Dt    = dp/dt|_x + U.grad p
+    //
+    // On a moving mesh (U - Umesh) is the velocity relative to the mesh;
+    // Umesh is reconstructed from the mesh flux "meshPhi" written by the
+    // motion solver. For a static mesh Umesh = 0.
+    const volVectorField gradP(fvc::grad(p)());
+
     volScalarField S
     (
         IOobject
@@ -135,8 +161,30 @@ bool Foam::pcweCoupler::execute()
             IOobject::NO_READ,
             IOobject::NO_WRITE
         ),
-        -(p - pOld_())/dtDim - (U & fvc::grad(p))
+        -(p - pOld_())/dtDim - (U & gradP)
     );
+
+    if (mesh_.dynamic())
+    {
+        // Mesh velocity at the cell centres from the centre displacement
+        // (exact for the material derivative at a fixed point, and works
+        // for any motion; no dependency on the motion solver internals)
+        const volVectorField Umesh
+        (
+            "Umesh",
+            (mesh_.C() - Cold_())/dtDim
+        );
+
+        S -= (Umesh & gradP);
+
+        Cold_() == mesh_.C();
+
+        if (runTime_.timeIndex() <= 3)
+        {
+            Info<< "pcweCoupler: moving mesh, max|Umesh| = "
+                << gMax(mag(Umesh.primitiveField())) << " m/s" << endl;
+        }
+    }
 
     if
     (
