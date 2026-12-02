@@ -60,21 +60,7 @@ void Foam::pcweCoupler::initialise()
 
     mapAge_ = 0;
 
-    Cold_.reset
-    (
-        new volVectorField
-        (
-            IOobject
-            (
-                "pcweCellCentresOld",
-                runTime_.timeName(),
-                mesh_,
-                IOobject::NO_READ,
-                IOobject::NO_WRITE
-            ),
-            mesh_.C()
-        )
-    );
+    Cold_.reset(new vectorField(mesh_.C().primitiveField()));
 
     const volScalarField& p(mesh_.lookupObject<volScalarField>(pName_));
 
@@ -133,7 +119,8 @@ bool Foam::pcweCoupler::execute()
     if (runTime_.timeIndex() <= 1)
     {
         pOld_() == p;
-        Cold_() == mesh_.C();   // mesh velocity must cover exactly one step
+        // mesh velocity must cover exactly one step
+        Cold_() = mesh_.C().primitiveField();
         return true;
     }
 
@@ -170,15 +157,23 @@ bool Foam::pcweCoupler::execute()
         // Mesh velocity at the cell centres from the centre displacement
         // (exact for the material derivative at a fixed point, and works
         // for any motion; no dependency on the motion solver internals)
-        const volVectorField Umesh
+        volVectorField Umesh
         (
-            "Umesh",
-            (mesh_.C() - Cold_())/dtDim
+            IOobject
+            (
+                "Umesh", runTime_.timeName(), mesh_,
+                IOobject::NO_READ, IOobject::NO_WRITE
+            ),
+            mesh_,
+            dimensionedVector("Umesh", dimVelocity, Zero)
         );
 
-        S -= (Umesh & gradP);
+        Umesh.primitiveFieldRef() =
+            (mesh_.C().primitiveField() - Cold_())/runTime_.deltaTValue();
 
-        Cold_() == mesh_.C();
+        Cold_() = mesh_.C().primitiveField();
+
+        S -= (Umesh & gradP);
 
         if (runTime_.timeIndex() <= 3)
         {
@@ -206,7 +201,18 @@ bool Foam::pcweCoupler::execute()
         );
     }
 
+    if (runTime_.timeIndex() <= 3)
+    {
+        Info<< "pcweCoupler: mapping src -> acoustic" << endl;
+    }
+
     volScalarField Sac(mapper_->mapSrcToTgt(S)());
+
+    if (runTime_.timeIndex() <= 3)
+    {
+        Info<< "pcweCoupler: mapped, max|Sac| = "
+            << gMax(mag(Sac.primitiveField())) << endl;
+    }
 
     solver_->setSource(Sac);
 
@@ -223,10 +229,20 @@ bool Foam::pcweCoupler::execute()
             << exit(FatalError);
     }
 
+    if (runTime_.timeIndex() <= 3)
+    {
+        Info<< "pcweCoupler: advancing acoustics" << endl;
+    }
+
     solver_->advance();
     solver_->computePa();
     solver_->monitor();
     solver_->writeObservers();
+
+    if (runTime_.timeIndex() <= 3)
+    {
+        Info<< "pcweCoupler: acoustic step done" << endl;
+    }
 
     pOld_() == p;
     ++mapAge_;

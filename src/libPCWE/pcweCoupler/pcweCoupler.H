@@ -69,7 +69,7 @@ class pcweCoupler
         autoPtr<pcweSolver> solver_;
         autoPtr<meshToMesh> mapper_;
         autoPtr<volScalarField> pOld_;
-        autoPtr<volVectorField> Cold_;
+        autoPtr<vectorField> Cold_;
         label mapAge_;
 
     // Private Member Functions
