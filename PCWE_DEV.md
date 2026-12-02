@@ -2828,3 +2828,55 @@ S = −[ (pⁿ − pⁿ⁻¹)/Δt + (U − U_mesh)·∇p ]
 
 ---
 
+
+### C.15 2026-12-02：P4 生产化（双区域算例 + 8 核并行）
+
+**算例改造**（`/home/ubuntu/shared/openfoam_fanonly_steady_noise_pcwe`，原件备份为 `_v0`）
+
+| 路径 | 内容 |
+|------|------|
+| `constant/polyMesh` | 流场网格（3.07 M，转子区 + AMI）|
+| `constant/acoustic/polyMesh` | 声学网格（2.10 M）|
+| `0/{U,p,k,nut,omega}` / `0/acoustic/psia` | 初场 |
+| `system/{...}` / `system/acoustic/{...}` | 两区字典 |
+| `controlDict::pcweInSitu` | pField/uField/acousticRegion/mapInterval=50 |
+
+两个区域都用 8 个子域 `decomposePar` 分解；构建脚本见
+`tools/buildFanCoupledCase.sh`（从 CFD 算例 + 声学算例生成，已实测）。
+
+**并行段错误与修复**
+
+8 核首次运行在第 1 步末尾 segfault，栈指向
+`GeometricField<Vector>::operator==` → `UList<Vector>::deepCopy`：
+`Cold_`（网格中心历史）用 `volVectorField` 的 `operator==` 赋值，并行下边界场尺寸不匹配。
+改为**纯内部 `vectorField`** + `primitiveFieldRef()` 更新：
+
+```
+Umesh.primitiveFieldRef() = (C - Cold)/dt;   Cold = C;
+```
+
+修复后 8 核 2 步验证：`max|Umesh| = 18.96 m/s`（ω·r_tip≈18.9 ✓）、
+`max|Sac| = 2.0e7`、声学步完成。
+
+**实测性能（8 核）**
+
+| 项 | 数值 |
+|----|------|
+| 第 1 步（含映射构建）| 134 s |
+| 第 2 步 | **131 s** |
+| 0→0.1 s 所需步数 | 14 706（Δt=6.8e-6，声学 CFL 0.39）|
+| **预计总时长** | **≈22 天** |
+
+瓶颈是流场（3.07 M 单元 + 每步重建 AMI），声学只占小部分。
+
+**可选项**
+
+| 方案 | 预计 | 说明 |
+|------|------|------|
+| 保持 8 核 | 22 天 | 已在跑 |
+| 96 核 | 4–7 天 | AMI/小单元限制，非线性加速 |
+| 窗口 0.09→0.1 s | **2.2 天**（8 核）| 1 470 步，含 ~20 个 BPF 周期 |
+| 声学网格 12 mm | ~11 天 | Δt 翻倍，带宽降到 ~5 kHz |
+
+---
+
