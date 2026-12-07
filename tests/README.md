@@ -17,6 +17,9 @@
 | T11 | source low-pass filter | near-Nyquist peak attenuated, volume integral preserved |
 | T12 | restart continuity | restarted run reproduces the continuous run |
 | T13 | 2D dipole directivity | p45/p0 and p60/p0 within 15% of cos(theta) |
+| T14 | harmonic cavity (Dirichlet) | paMag within 3% of the eigenfunction expansion |
+| T15 | generalised PCWE (density interface) | reflection within 2% of (Z2-Z1)/(Z2+Z1) |
+| T16 | harmonic cavity (rigid walls) | paMag within 3% of the cosine expansion |
 
 T1-T6 work on temporary copies of `tutorials/pulse1D`; T7 uses
 `tests/mms1D`, T8 `tests/sources2D`, T9 `tests/mms2D`, T10
