@@ -404,6 +404,14 @@ else
     fail "source filter"
 fi
 
+# --- T12 restart continuity ------------------------------------------------
+say "T12 restart continuity (history + PML state)"
+if python3 "$ROOT/tests/restart/restartCheck.py" 2>&1 | tail -2 | grep -q PASS; then
+    pass "restart reproduces the continuous run"
+else
+    fail "restart continuity"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

@@ -211,7 +211,7 @@ void pcweSolver::initialisePML()
             IOobject
             (
                 name, runTime.timeName(), mesh,
-                IOobject::NO_READ, IOobject::NO_WRITE, true
+                IOobject::READ_IF_PRESENT, IOobject::AUTO_WRITE, true
             ),
             mesh,
             dimensionedScalar(name, dimArea/dimTime, Zero)
@@ -323,13 +323,30 @@ void pcweSolver::initialisePML()
     diagYPsl = makeDiag("diagY", vector::Y);
     diagZPsl = makeDiag("diagZ", vector::Z);
 
-    const dimensionedScalar zeroPsi("zeroPsi", psia.dimensions(), Zero);
-    psiaXPsl() == psia;
-    psiaYPsl() == zeroPsi;
-    psiaZPsl() == zeroPsi;
-    psiaXOldPsl() == psiaXPsl();
-    psiaYOldPsl() == psiaYPsl();
-    psiaZOldPsl() == psiaZPsl();
+    IOobject xStateHdr
+    (
+        "psiaX", runTime.timeName(), mesh,
+        IOobject::READ_IF_PRESENT, IOobject::NO_WRITE, false
+    );
+    const bool pmlRestart(xStateHdr.typeHeaderOk<volScalarField>(true));
+
+    if (pmlRestart)
+    {
+        Info<< "PML: restart, layer state read from " << runTime.timeName()
+            << endl;
+
+        psia == psiaXPsl() + psiaYPsl() + psiaZPsl();
+    }
+    else
+    {
+        const dimensionedScalar zeroPsi("zeroPsi", psia.dimensions(), Zero);
+        psiaXPsl() == psia;
+        psiaYPsl() == zeroPsi;
+        psiaZPsl() == zeroPsi;
+        psiaXOldPsl() == psiaXPsl();
+        psiaYOldPsl() == psiaYPsl();
+        psiaZOldPsl() == psiaZPsl();
+    }
 }
 
 
@@ -379,7 +396,35 @@ void pcweSolver::initialise()
     }
 
     psia.oldTime() == psia;
-    psia.oldTime().oldTime() == psia;
+
+    // On a restart the previous time level is available as <field>_0
+    // (written by OpenFOAM next to the field).  Without it the leapfrog
+    // restarts with zero velocity and the run shows a start-up transient.
+    {
+        IOobject oldHdr
+        (
+            psia.name() + "_0",
+            runTime.timeName(),
+            mesh,
+            IOobject::READ_IF_PRESENT,
+            IOobject::NO_WRITE,
+            false
+        );
+
+        if (oldHdr.typeHeaderOk<volScalarField>(true))
+        {
+            const volScalarField psim1(oldHdr, mesh);
+            psia.oldTime().oldTime() == psim1;
+
+            Info<< "Restart: previous time level read from "
+                << oldHdr.name() << endl;
+        }
+        else
+        {
+            psia.oldTime().oldTime() == psia;
+        }
+    }
+
     psiOld2 == psia;
 }
 
