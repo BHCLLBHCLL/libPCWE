@@ -442,6 +442,17 @@ else
     fail "variable density"
 fi
 
+# --- T16 harmonic rigid cavity ----------------------------------------------
+say "T16 frequency-domain cavity (rigid walls)"
+d="$W/harmonicRigid"
+cp -r "$ROOT/tests/harmonicRigid" "$d"
+rm -rf "$d"/1 "$d"/log.* "$d"/constant/polyMesh 2>/dev/null || true
+if ( cd "$d" && blockMesh > log.blockMesh 2>&1 && pcweHarmonicFoam > log.run 2>&1 && python3 check.py 2>&1 | tail -1 | grep -q PASS ); then
+    pass "rigid-wall harmonic solution matches the cosine expansion"
+else
+    fail "harmonic rigid cavity"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
