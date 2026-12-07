@@ -28,3 +28,20 @@ per pass is modest; use more passes (e.g. 100) for strong low-passing.
 ## Run
 
     python3 sourceFilterCheck.py     # about 5 s
+
+## Spectral response (20 passes)
+
+The gain (peak of the filtered source over the unfiltered one) for a
+single-wavenumber manufactured source:
+
+| kx | k dx | gain |
+|---:|---:|---:|
+| 100  | 0.10 | 0.955 |
+| 300  | 0.30 | 0.693 |
+| 600  | 0.60 | 0.568 |
+| 1000 | 1.00 | 0.310 |
+| 2000 | 2.00 | 0.157 |
+
+So the filter behaves as a low-pass with the cutoff set by the number of
+passes; at the near-Nyquist mode (k dx = 2) 20 passes remove about 84% of
+the peak.  Run `spectrum.py` for the table (also T17).

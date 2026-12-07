@@ -453,6 +453,14 @@ else
     fail "harmonic rigid cavity"
 fi
 
+# --- T17 source filter spectral response -----------------------------------
+say "T17 source filter spectral response"
+if ( cd "$W" && python3 "$ROOT/tests/sourceFilter/spectrum.py" 2>&1 | tail -1 | grep -q PASS ); then
+    pass "filter gain decreases with wavenumber"
+else
+    fail "source filter spectrum"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
