@@ -75,6 +75,12 @@ class pcweSolver
         //- Sound speed squared field [m^2/s^2] (uniform unless 0/c is read)
         volScalarField cSqr;
 
+        //- Optional mean density field (generalised PCWE when read)
+        volScalarField rho;
+
+        //- True when 0/rho is present (generalised PCWE: p = psi_t)
+        bool variableDensity;
+
         //- Maximum acoustic Courant number
         scalar maxAcousticCo;
 
@@ -178,6 +184,14 @@ class pcweSolver
             const dimensionedScalar& c0
         );
 
+        //- Read the optional density field rho (uniform rho0 otherwise)
+        static volScalarField readRho
+        (
+            fvMesh& mesh,
+            const Time& runTime,
+            const dimensionedScalar& rho0
+        );
+
         //- Read the optional mean-flow field (or build the MMS field)
         static autoPtr<volVectorField> readUbar
         (
@@ -222,6 +236,13 @@ public:
 
         //- Apply the optional Laplacian source filter
         void applySourceFilter();
+
+        //- Laplacian with harmonic-mean face coefficients (sharp interfaces)
+        tmp<volScalarField> laplacianHarmonic
+        (
+            const volScalarField& gamma,
+            const volScalarField& psi
+        ) const;
 
         //- Advance the acoustic field by one time step
         void advance();

@@ -434,6 +434,14 @@ else
     fail "harmonic cavity"
 fi
 
+# --- T15 variable density (generalised PCWE) --------------------------------
+say "T15 generalised PCWE (density interface)"
+if python3 "$ROOT/tests/variableRho/variableRhoReflection.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "density-interface reflection matches theory"
+else
+    fail "variable density"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

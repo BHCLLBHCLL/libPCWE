@@ -32,6 +32,42 @@ namespace Foam
 
 // * * * * * * * * * * * * * * * * Private Member Functions  * * * * * * * * //
 
+volScalarField pcweSolver::readRho
+(
+    fvMesh& mesh,
+    const Time& runTime,
+    const dimensionedScalar& rho0
+)
+{
+    IOobject rhoHeader
+    (
+        "rho", runTime.timeName(), mesh,
+        IOobject::MUST_READ, IOobject::NO_WRITE, false
+    );
+
+    if (rhoHeader.typeHeaderOk<volScalarField>(true))
+    {
+        const volScalarField rhoF(rhoHeader, mesh);
+
+        Info<< "Generalised PCWE: rho in [" << gMin(rhoF) << ", "
+            << gMax(rhoF) << "] kg/m3" << endl;
+
+        return rhoF;
+    }
+
+    return volScalarField
+    (
+        IOobject
+        (
+            "rho", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        mesh,
+        rho0
+    );
+}
+
+
 volScalarField pcweSolver::readCSqr
 (
     fvMesh& mesh,
@@ -185,6 +221,14 @@ void pcweSolver::initialisePML()
 {
     const dictionary& pmlDict = pcweProperties.subOrEmptyDict("pml");
     usePML = pmlDict.getOrDefault<bool>("active", false);
+
+    if (usePML && variableDensity)
+    {
+        FatalErrorInFunction
+            << "The split-field PML is not implemented for the generalised"
+            << " (variable-density) PCWE; use impedance boundaries instead."
+            << exit(FatalError);
+    }
 
     if (!usePML)
     {
@@ -449,6 +493,15 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     c0("c0", dimVelocity, pcweProperties),
     rho0("rho0", dimDensity, pcweProperties),
     cSqr(readCSqr(mesh, runTime, c0)),
+    rho(readRho(mesh, runTime, rho0)),
+    variableDensity
+    (
+        IOobject
+        (
+            "rho", runTime.timeName(), mesh,
+            IOobject::MUST_READ, IOobject::NO_WRITE, false
+        ).typeHeaderOk<volScalarField>(true)
+    ),
     maxAcousticCo(pcweProperties.getOrDefault<scalar>("maxAcousticCo", 0.4)),
     fMax(pcweProperties.getOrDefault<scalar>("fMax", -1)),
     waveSpeed(Foam::sqrt(gMax(cSqr))),
@@ -988,6 +1041,49 @@ void pcweSolver::updateSource()
 }
 
 
+tmp<volScalarField> pcweSolver::laplacianHarmonic
+(
+    const volScalarField& gamma,
+    const volScalarField& psi
+) const
+{
+    surfaceScalarField gammaf
+    (
+        IOobject
+        (
+            "gammaf", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        mesh,
+        dimensionedScalar("gammaf", gamma.dimensions(), Zero)
+    );
+
+    const labelUList& own = mesh.owner();
+    const labelUList& nei = mesh.neighbour();
+    const scalarField& g = gamma.primitiveField();
+
+    forAll(nei, facei)
+    {
+        const scalar gP = g[own[facei]];
+        const scalar gN = g[nei[facei]];
+        gammaf[facei] = 2.0*gP*gN/max(gP + gN, VSMALL);
+    }
+
+    forAll(gammaf.boundaryField(), patchi)
+    {
+        const fvPatchScalarField& gp = gamma.boundaryField()[patchi];
+        fvsPatchScalarField& gfp = gammaf.boundaryFieldRef()[patchi];
+
+        forAll(gp, i)
+        {
+            gfp[i] = gp[i];
+        }
+    }
+
+    return fvc::div(gammaf*fvc::snGrad(psi)*mesh.magSf());
+}
+
+
 void pcweSolver::setSource(const volScalarField& S)
 {
     source == S;
@@ -1180,13 +1276,29 @@ void pcweSolver::advance()
     }
     else
     {
-        fvScalarMatrix psiaEqn
-        (
-            fvm::d2dt2(psia)
-          - cSqr*fvc::laplacian(psia)
-         ==
-            source + fvOptions_.d2dt2(psia)
-        );
+        tmp<volScalarField> tLap;
+
+    if (variableDensity)
+    {
+        // Generalised PCWE (conservation form):
+        //   psi_tt = rho c^2 div( (1/rho) grad(psi) )
+        // with u = -(1/rho) grad(psi) and p = psi_t.
+        const volScalarField rhoC2(rho*cSqr);
+        const volScalarField gamma(1.0/rho);
+
+        tLap = rhoC2*laplacianHarmonic(gamma, psia);
+    }
+    else
+    {
+        tLap = cSqr*fvc::laplacian(psia);
+    }
+
+    fvScalarMatrix psiaEqn
+    (
+        fvm::d2dt2(psia) - tLap
+       ==
+        source + fvOptions_.d2dt2(psia)
+    );
 
         if (UbarPtr.valid())
         {
