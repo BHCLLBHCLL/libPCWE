@@ -14,7 +14,6 @@ OMEGA = 2*math.pi*F
 K = OMEGA/C0
 X0 = 0.5
 
-import os
 if not os.path.exists("1/paMag"):
     subprocess.run("blockMesh > log.blockMesh 2>&1 && pcweHarmonicFoam > log.run 2>&1", shell=True, check=True)
 txt = open("1/paMag").read()

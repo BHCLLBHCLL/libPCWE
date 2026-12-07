@@ -425,7 +425,10 @@ fi
 
 # --- T14 harmonic cavity ---------------------------------------------------
 say "T14 frequency-domain cavity (Dirichlet)"
-if python3 "$ROOT/tests/harmonicTube/check.py" 2>&1 | tail -1 | grep -q PASS; then
+d="$W/harmonic"
+cp -r "$ROOT/tests/harmonicTube" "$d"
+rm -rf "$d"/1 "$d"/log.* "$d"/constant/polyMesh 2>/dev/null || true
+if ( cd "$d" && blockMesh > log.blockMesh 2>&1 && pcweHarmonicFoam > log.run 2>&1 && python3 check.py 2>&1 | tail -1 | grep -q PASS ); then
     pass "harmonic solution matches the eigenfunction expansion"
 else
     fail "harmonic cavity"
