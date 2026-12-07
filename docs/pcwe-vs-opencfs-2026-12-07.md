@@ -324,13 +324,13 @@ libPCWE 目前只有 pulse1D/2D + 风扇算例。
 
 ## 7. 最终验证报告（2026-12-08）
 
-对 dev 分支执行完整验证：回归套件 tests/runPcweTests.sh（T1–T20）全部通过，
+对 dev 分支执行完整验证：回归套件 tests/runPcweTests.sh（T1–T21）全部通过，
 独立慢测（同一构建、同一环境）结果如下。
 
 ### 7.1 回归套件
 
-RESULT: PASS (all libPCWE regression tests) — T1–T20，覆盖海绵/PML/源/MMS/
-映射/滤波/重启/谐波三边界/2.5D/子循环。
+RESULT: PASS (all libPCWE regression tests) — T1–T21，覆盖海绵/PML/源/MMS/
+映射/滤波/重启/谐波三边界/2.5D/子循环/输入校验。
 
 ### 7.2 独立慢测
 
@@ -342,6 +342,7 @@ RESULT: PASS (all libPCWE regression tests) — T1–T20，覆盖海绵/PML/源/
 | 变密度界面 | ρ=1.2/0.6，1 kHz | **R=0.3341** | 理论 1/3 |
 | 2D 偶极 | 1 kHz | **p45/p0=0.685、p60/p0=0.472** | cosθ（−3.1%/−5.7%） |
 | 3D 单极子 | 60³，500 Hz | **−11.4% / −4.9% / +11.4%**（r=0.2/0.3/0.4） | 1/r 趋势 |
+| 输入校验 | T21 | c0=-1 abort；c0=1 正常 | 通过 |
 
 ### 7.3 覆盖度评估
 
