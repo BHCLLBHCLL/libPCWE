@@ -65,3 +65,8 @@ cost, hardware utilisation and the prioritised optimisation plan are in
 [docs/performance-2026-12-07.md](docs/performance-2026-12-07.md); the
 read-only probes live in [tools/hwprobe](tools/hwprobe); the candidate
 production dictionaries are in [config/](config/README.md).
+
+A later, separate hardware refresh (2026-12-08; bandwidth, AMI rank
+imbalance, mesh numbering, ISA) is in
+[docs/performance-2026-12-08.md](docs/performance-2026-12-08.md) and
+PCWE_DEV.md §18. It does not revise the 2026-12-07 note.
