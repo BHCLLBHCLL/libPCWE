@@ -1,0 +1,17 @@
+#!/bin/bash
+# Build and run the 1D method-of-manufactured-solutions case.
+#   ./Allrun [N]      (default N = 300, dt = 0.3*dx)
+set -e
+CASE="${0%/*}"; cd "$CASE"
+N="${1:-300}"
+export PATH="${ROOT:-../../}platforms/bin:${PATH}"
+export LD_LIBRARY_PATH="${ROOT:-../../}platforms/lib:${LD_LIBRARY_PATH:-}"
+
+sed -i "s/([0-9]\+ 1 1)/($N 1 1)/" system/blockMeshDict
+blockMesh > log.blockMesh 2>&1
+python3 makeFields.py "$N"
+DX=$(python3 -c "print(3.0/$N)")
+DT=$(python3 -c "print(0.3*3.0/$N)")
+sed -i "s/^deltaT .*/deltaT          $DT;/" system/controlDict
+pcweFoam > log.pcweFoam 2>&1
+tail -1 postProcessing/verification/error.dat

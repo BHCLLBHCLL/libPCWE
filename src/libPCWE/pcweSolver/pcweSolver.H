@@ -38,6 +38,7 @@ SourceFiles
 #include "fvMesh.H"
 #include "fvOptions.H"
 #include "IOdictionary.H"
+#include "OFstream.H"
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "autoPtr.H"
@@ -118,7 +119,21 @@ class pcweSolver
         const volVectorField& Ubar;
         surfaceScalarField phiConv;
         word convectionScheme;
+
+        //- Mean-flow formulation: "standard" or "withDivergence"
+        word flowFormulation;
+
         volScalarField convCorrection;
+
+        //- Manufactured-solution verification (MMS, 1D)
+        bool verifyActive;
+        label verifyInterval;
+        scalar mmsAmplitude;
+        scalar mmsKx;
+        scalar mmsOmega;
+        scalar mmsU0;
+        scalar mmsU1;
+        autoPtr<OFstream> verifyFile;
 
         //- Split-field PML
         bool usePML;
@@ -182,6 +197,9 @@ public:
 
         //- Energy/extremes monitor + NaN guard
         void monitor();
+
+        //- Write the L2/Linf error against the manufactured solution
+        void writeVerification();
 
         //- Write the observer time series
         void writeObservers();

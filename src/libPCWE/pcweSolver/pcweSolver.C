@@ -356,6 +356,10 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     (
         pcweProperties.getOrDefault<word>("convectionScheme", "skew")
     ),
+    flowFormulation
+    (
+        pcweProperties.getOrDefault<word>("flowFormulation", "standard")
+    ),
     convCorrection
     (
         IOobject
@@ -366,8 +370,49 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
         mesh,
         dimensionedScalar("convCorrection", dimArea/pow3(dimTime), Zero)
     ),
+    verifyActive(false),
+    verifyInterval(1),
+    mmsAmplitude(0),
+    mmsKx(0),
+    mmsOmega(0),
+    mmsU0(0),
+    mmsU1(0),
     usePML(false)
 {
+    // Manufactured-solution verification (MMS) configuration. The source and
+    // the exact solution share the parameters, so the test cannot drift.
+    if (sourceType == "manufactured1D")
+    {
+        const dictionary& mmsDict(pcweProperties.subOrEmptyDict("source"));
+
+        mmsAmplitude = mmsDict.get<scalar>("amplitude");
+        mmsKx = mmsDict.get<scalar>("kx");
+        mmsOmega = mmsDict.get<scalar>("omega");
+        mmsU0 = mmsDict.getOrDefault<scalar>("u0", 0);
+        mmsU1 = mmsDict.getOrDefault<scalar>("u1", 0);
+
+        Info<< "MMS source: A=" << mmsAmplitude << " kx=" << mmsKx
+            << " omega=" << mmsOmega
+            << " U=(" << mmsU0 << " + " << mmsU1 << "*x, 0, 0)"
+            << "  flowFormulation=" << flowFormulation << endl;
+    }
+
+    const dictionary& verifyDict
+    (
+        pcweProperties.subOrEmptyDict("verification")
+    );
+
+    verifyActive = verifyDict.getOrDefault<bool>("active", false);
+    verifyInterval = max(verifyDict.getOrDefault<label>("interval", 1), 1);
+
+    if (verifyActive && sourceType != "manufactured1D")
+    {
+        FatalIOErrorInFunction(verifyDict)
+            << "verification is only available with"
+            << " source::type manufactured1D"
+            << exit(FatalIOError);
+    }
+
     Info<< "Cell size range: [" << dxMin << ", " << dxMax << "] m"
         << "  -> dx_min/c0 = " << dxMin/c0.value() << " s" << endl;
 
@@ -511,6 +556,54 @@ void pcweSolver::updateSource()
 
         source.correctBoundaryConditions();
     }
+    else if (sourceType == "manufactured1D")
+    {
+        const vectorField& Cc = mesh.C().field();
+        scalarField& s = source.primitiveFieldRef();
+
+        const scalar t = runTime.value();
+        const scalar ct = Foam::cos(mmsOmega*t);
+        const scalar st = Foam::sin(mmsOmega*t);
+        const scalar c0Sqr = sqr(c0.value());
+
+        forAll(Cc, celli)
+        {
+            const scalar x = Cc[celli].x();
+
+            const scalar sx = Foam::sin(mmsKx*x);
+            const scalar cx = Foam::cos(mmsKx*x);
+
+            // Mean flow U = (u0 + u1*x, 0, 0): dU/dx = u1, div(U) = u1
+            const scalar U = mmsU0 + mmsU1*x;
+
+            const scalar psiX  = mmsAmplitude*mmsKx*cx*ct;
+            const scalar psiXX = -mmsAmplitude*mmsKx*mmsKx*sx*ct;
+            const scalar psiT  = -mmsAmplitude*mmsOmega*sx*st;
+            const scalar psiTT = -mmsAmplitude*mmsOmega*mmsOmega*sx*ct;
+            const scalar psiXT = -mmsAmplitude*mmsKx*mmsOmega*cx*st;
+
+            const scalar g  = U*psiX;
+            const scalar gX = mmsU1*psiX + U*psiXX;
+
+            scalar conv =
+                2.0*U*psiXT
+              + (U*mmsU1)*psiX
+              + U*gX;
+
+            if (flowFormulation == "withDivergence")
+            {
+                conv += mmsU1*(psiT + g);
+            }
+
+            // The solver assembles  psi_tt - c0^2 laplacian(psi) = S - conv
+            // (fvMatrix::operator+= subtracts from the source), which is the
+            // physical PCWE  D2psi/Dt2 - c0^2 laplacian(psi) = S.  Hence the
+            // manufactured source is S = psi_tt - c0^2 psi_xx + conv.
+            s[celli] = psiTT - c0Sqr*psiXX + conv;
+        }
+
+        source.correctBoundaryConditions();
+    }
 }
 
 
@@ -634,6 +727,25 @@ void pcweSolver::advance()
                       + fvc::div(phiConv*fvc::interpolate(gradPsi))
                     );
             }
+
+            // Full PCWE: when the mean flow is not spatially uniform the
+            // convective derivative also contributes (U.grad U).grad psi
+            // (PCWE_DEV.md D1-1).  With "withDivergence" the div(U) terms of
+            // the conservative form are added as well (cf. openCFS
+            // flowFormulation="withDivergence").
+            {
+                const volTensorField gradU("gradU", fvc::grad(Ubar));
+                const volVectorField UgradU("UgradU", Ubar & gradU);
+
+                convCorrection += UgradU & fvc::grad(psia);
+
+                if (flowFormulation == "withDivergence")
+                {
+                    const volScalarField divU("divU", fvc::div(Ubar));
+                    convCorrection += divU*(dpsidt + gradPsi);
+                }
+            }
+
 
             psiaEqn += convCorrection;
         }
@@ -761,6 +873,63 @@ void pcweSolver::monitor()
             << energy/energy0 << ' '
             << maxPsi << ' '
             << maxPa << nl;
+    }
+}
+
+
+void pcweSolver::writeVerification()
+{
+    if (!verifyActive || (runTime.timeIndex() % verifyInterval) != 0)
+    {
+        return;
+    }
+
+    const vectorField& Cc = mesh.C().field();
+    const scalarField& psi = psia.primitiveField();
+    const scalarField& V = mesh.V().field();
+
+    const scalar t = runTime.value();
+    const scalar ct = Foam::cos(mmsOmega*t);
+
+    scalar err2 = 0;
+    scalar maxErr = 0;
+    scalar vol = 0;
+
+    forAll(Cc, celli)
+    {
+        const scalar exact
+        (
+            mmsAmplitude*Foam::sin(mmsKx*Cc[celli].x())*ct
+        );
+
+        const scalar e = psi[celli] - exact;
+
+        err2 += e*e*V[celli];
+        vol += V[celli];
+        maxErr = max(maxErr, mag(e));
+    }
+
+    reduce(err2, sumOp<scalar>());
+    reduce(vol, sumOp<scalar>());
+    reduce(maxErr, maxOp<scalar>());
+
+    if (Pstream::master())
+    {
+        if (!verifyFile.valid())
+        {
+            const fileName dir
+            (
+                mesh.time().globalPath()/"postProcessing/verification"
+            );
+            mkDir(dir);
+            verifyFile.reset(new OFstream(dir/"error.dat"));
+            (*verifyFile)() << "# time L2 Linf" << nl;
+        }
+
+        (*verifyFile)()
+            << runTime.timeName() << ' '
+            << Foam::sqrt(err2/vol) << ' '
+            << maxErr << nl;
     }
 }
 

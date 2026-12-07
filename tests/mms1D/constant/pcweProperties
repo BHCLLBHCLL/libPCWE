@@ -1,0 +1,41 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      pcweProperties;
+}
+
+// MMS verification: psi = A sin(kx*x) cos(omega*t),
+// U = (u0 + u1*x, 0, 0), zero at both walls (consistent fixedValue BCs).
+c0              1;
+rho0            1;
+
+maxAcousticCo   0.4;
+
+flowFormulation standard;   // runConvergence.sh also tests withDivergence
+convectionScheme plain;     // match the manufactured source (skew adds 0.5*divU terms)
+
+initialisation
+{
+    type            none;
+}
+
+source
+{
+    type            manufactured1D;
+    amplitude       1;
+    kx              3.141592653589793;   // pi: psi = 0 at x = 0 and x = 3
+    omega           2.0;
+    u0              0.3;
+    u1              0.2;
+}
+
+verification
+{
+    active          true;
+    interval        1;
+}
+
+monitorInterval 1000000;

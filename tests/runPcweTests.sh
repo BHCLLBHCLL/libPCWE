@@ -280,6 +280,39 @@ sys.exit(0 if abs(cr - 1.39) < 0.01 and abs(cl - 0.79) < 0.01 else 1)
 PY
 fi
 
+# --- T7 full convective PCWE operator (1D MMS) -----------------------------
+say "T7  full convective operator (MMS, 1D)"
+MMS="$ROOT/tests/mms1D"
+
+run_mms()   # $1=dir $2=N $3=dt $4=formulation -> L2
+{
+    local d="$1" n="$2" dt="$3" form="$4"
+    cp -r "$MMS" "$d"
+    rm -rf "$d"/0 "$d"/postProcessing "$d"/log.*
+    sed -i "s/([0-9]\+ 1 1)/($n 1 1)/" "$d/system/blockMeshDict"
+    sed -i "s/^deltaT .*/deltaT          $dt;/" "$d/system/controlDict"
+    sed -i "s/^endTime .*/endTime         0.2;/" "$d/system/controlDict"
+    sed -i "s/^flowFormulation .*/flowFormulation $form;/" "$d/constant/pcweProperties"
+    ( cd "$d" && blockMesh > log.blockMesh 2>&1 && python3 makeFields.py "$n" 0.3 0.2 && pcweFoam > log.pcweFoam 2>&1 )
+    tail -1 "$d/postProcessing/verification/error.dat" | awk '{print $2}'
+}
+
+E150=$(run_mms "$W/mms_150" 150 0.001 standard)
+E300=$(run_mms "$W/mms_300" 300 0.0005 standard)
+D150=$(run_mms "$W/mms_div_150" 150 0.001 withDivergence)
+
+say "    MMS L2: standard ${E150} -> ${E300}; withDivergence ${D150}"
+if awk "BEGIN{exit !($E300 < 0.7*$E150 && $E300 < 1e-3)}"; then
+    pass "conv operator converges under refinement (${E150} -> ${E300})"
+else
+    fail "conv operator: no convergence (${E150} -> ${E300})"
+fi
+if awk "BEGIN{d=$D150-$E150; if(d<0)d=-d; exit !(d < 0.2*$E150)}"; then
+    pass "withDivergence consistent with standard (divU=0.2)"
+else
+    fail "withDivergence mismatch (standard ${E150}, div ${D150})"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

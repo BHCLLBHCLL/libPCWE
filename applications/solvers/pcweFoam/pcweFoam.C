@@ -61,6 +61,12 @@ int main(int argc, char *argv[])
 
     while (runTime.run())
     {
+        // The explicit leapfrog evaluates the wave operator at the old time
+        // level t^n, so the source must be sampled at t^n as well.  Sampling
+        // it after ++runTime would introduce an O(dt) source-timing error
+        // (first-order in time).
+        solver.updateSource();
+
         ++runTime;
 
         Info<< "Time = " << runTime.timeName() << nl << endl;
@@ -79,10 +85,10 @@ int main(int argc, char *argv[])
             runTime.setDeltaT(min(solver.maxDeltaT(), maxDeltaT));
         }
 
-        solver.updateSource();
         solver.advance();
         solver.computePa();
         solver.monitor();
+        solver.writeVerification();
         solver.writeObservers();
 
         runTime.write();
