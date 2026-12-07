@@ -423,6 +423,14 @@ else
     fail "dipole directivity"
 fi
 
+# --- T14 harmonic cavity ---------------------------------------------------
+say "T14 frequency-domain cavity (Dirichlet)"
+if python3 "$ROOT/tests/harmonicTube/check.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "harmonic solution matches the eigenfunction expansion"
+else
+    fail "harmonic cavity"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
