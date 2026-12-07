@@ -1,0 +1,20 @@
+FoamFile { version 2.0; format ascii; class dictionary; object pcweProperties; }
+c0              343;
+rho0            1.206;
+source
+{
+    type            sinusoidalSphere;
+    amplitude       0;
+    origin          (0 0 0);
+    sigma           0.01;
+}
+harmonic
+{
+    frequency       3390.6;
+    rigidWalls      true;
+    axisymmetric    true;
+    kr              38.317;
+    kz              15.708;
+    iterations      2000;
+    tolerance       1e-12;
+}

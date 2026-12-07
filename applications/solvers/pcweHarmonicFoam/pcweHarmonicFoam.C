@@ -31,6 +31,7 @@ Description
 
 #include "fvCFD.H"
 
+#include <cmath>
 #include <complex>
 #include <vector>
 
@@ -93,9 +94,33 @@ int main(int argc, char *argv[])
         dimensionedScalar("Sr", dimArea/pow3(dimTime), Zero)
     );
 
-    forAll(Sr, celli)
+    const bool axisymmetric(hdict.getOrDefault<bool>("axisymmetric", false));
+
+    if (axisymmetric && hdict.found("kr"))
     {
-        Sr[celli] = amp*Foam::exp(-magSqr(mesh.C()[celli] - origin)/(2.0*sqr(sigma)));
+        // Manufactured axisymmetric solution
+        //   psi = J0(kr r) cos(kz z),  kr = first zero of J1 / R, kz = pi/H
+        // driven by S = c0^2 (kr^2 + kz^2 - k^2) psi.
+        const scalar kr(hdict.get<scalar>("kr"));
+        const scalar kz(hdict.get<scalar>("kz"));
+        const scalar kk(sqr(omega/c0));
+
+        forAll(Sr, celli)
+        {
+            const scalar r = mesh.C()[celli].x();
+            const scalar z = mesh.C()[celli].y();
+
+            Sr[celli] =
+                sqr(c0)*(sqr(kr) + sqr(kz) - kk)
+               *std::cyl_bessel_j(0.0, kr*r)*Foam::cos(kz*z);
+        }
+    }
+    else
+    {
+        forAll(Sr, celli)
+        {
+            Sr[celli] = amp*Foam::exp(-magSqr(mesh.C()[celli] - origin)/(2.0*sqr(sigma)));
+        }
     }
     Sr.correctBoundaryConditions();
 
@@ -121,11 +146,17 @@ int main(int argc, char *argv[])
         {
             y.assign(nCells, cplx(0, 0));
 
+            const vectorField& Cc = mesh.C();
+            const vectorField& Cf = mesh.Cf();
+
             forAll(nei, facei)
             {
                 const label P = own[facei];
                 const label N = nei[facei];
-                const cplx w = magSf[facei]*dc[facei]*(x[N] - x[P]);
+                const scalar wgt =
+                    (axisymmetric ? Cf[facei].x()*magSf[facei] : magSf[facei])
+                   *dc[facei];
+                const cplx w = wgt*(x[N] - x[P]);
 
                 y[P] += w;
                 y[N] -= w;
@@ -159,7 +190,10 @@ int main(int argc, char *argv[])
 
             for (label celli = 0; celli < nCells; ++celli)
             {
-                y[celli] = y[celli]/V[celli] + k2*x[celli];
+                const scalar vol =
+                    (axisymmetric ? V[celli]*Cc[celli].x() : V[celli]);
+
+                y[celli] = y[celli]/vol + k2*x[celli];
             }
         };
 

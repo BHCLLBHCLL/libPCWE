@@ -472,6 +472,17 @@ else
     fail "harmonic impedance"
 fi
 
+# --- T19 axisymmetric (2.5D) harmonic --------------------------------------
+say "T19 axisymmetric manufactured solution"
+d="$W/harmonicAx"
+cp -r "$ROOT/tests/harmonicAxisym" "$d"
+rm -rf "$d"/1 "$d"/log.* "$d"/constant/polyMesh 2>/dev/null || true
+if ( cd "$d" && blockMesh > log.blockMesh 2>&1 && pcweHarmonicFoam > log.run 2>&1 && python3 check.py 2>&1 | tail -1 | grep -q PASS ); then
+    pass "axisymmetric operator matches the Bessel solution"
+else
+    fail "axisymmetric harmonic"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
