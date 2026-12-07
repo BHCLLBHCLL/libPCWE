@@ -87,8 +87,8 @@ void Foam::pcweCoupler::initialise()
 
 Foam::pcweCoupler::pcweCoupler
 (
-    const fvMesh& mesh,
-    const Time& runTime,
+    fvMesh& mesh,
+    Time& runTime,
     const dictionary& dict
 )
 :
@@ -98,6 +98,15 @@ Foam::pcweCoupler::pcweCoupler
     uName_(dict.getOrDefault<word>("uField", "U")),
     regionName_(dict.getOrDefault<word>("acousticRegion", "acoustic")),
     mapInterval_(dict.getOrDefault<label>("mapInterval", 1)),
+    subCycles_(dict.getOrDefault<label>("subCycles", 1)),
+    protectFields_
+    (
+        dict.getOrDefault<wordList>
+        (
+            "protectFields",
+            wordList({"U", "p", "phi"})
+        )
+    ),
     conservativeSource_(dict.getOrDefault<bool>("conservativeSource", true)),
     mapAge_(0)
 {
@@ -278,7 +287,63 @@ bool Foam::pcweCoupler::execute()
         Info<< "pcweCoupler: advancing acoustics" << endl;
     }
 
-    solver_->advance();
+    if (subCycles_ > 1)
+    {
+        // Sub-cycle the acoustics.  The flow fields are checked out of the
+        // registry so the repeated storeOldTimes of ++runTime does not shift
+        // their history; the acoustic leapfrog history is restored around
+        // every sub-step.
+        const volScalarField psiK(solver_->psiaField());
+        const volScalarField psiKm1(solver_->psiaField().oldTime());
+
+        DynamicList<regIOobject*> protectedObjs;
+
+        for (const word& name : protectFields_)
+        {
+            regIOobject* obj = mesh_.findObject<regIOobject>(name);
+
+            if (obj && mesh_.objectRegistry::checkOut(*obj))
+            {
+                protectedObjs.append(obj);
+            }
+        }
+
+        runTime_.subCycle(subCycles_);
+
+        volScalarField psiPrev(psiK);
+        volScalarField psiPrev2(psiKm1);
+
+        for (label sub = 0; sub < subCycles_; ++sub)
+        {
+            ++runTime_;
+
+            solver_->setHistory(psiPrev, psiPrev2);
+            solver_->advance();
+
+            psiPrev2 = psiPrev;
+            psiPrev = solver_->psiaRef();
+        }
+
+        runTime_.endSubCycle();
+
+        solver_->setHistory(psiPrev, psiPrev2);
+
+        forAll(protectedObjs, i)
+        {
+            mesh_.objectRegistry::checkIn(*protectedObjs[i]);
+        }
+
+        if (runTime_.timeIndex() <= 3)
+        {
+            Info<< "pcweCoupler: " << subCycles_ << " acoustic sub-cycles"
+                << endl;
+        }
+    }
+    else
+    {
+        solver_->advance();
+    }
+
     solver_->computePa();
     solver_->monitor();
     solver_->writeObservers();

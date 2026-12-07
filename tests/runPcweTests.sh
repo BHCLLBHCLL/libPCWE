@@ -483,6 +483,14 @@ else
     fail "axisymmetric harmonic"
 fi
 
+# --- T20 acoustic sub-cycling ----------------------------------------------
+say "T20 acoustic sub-cycling (coupledCavity)"
+if python3 "$ROOT/tests/subcycling/checkSubcycling.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "flow untouched and acoustics converges with the sub-step count"
+else
+    fail "acoustic sub-cycling"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

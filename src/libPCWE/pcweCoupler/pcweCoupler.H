@@ -57,13 +57,19 @@ class pcweCoupler
 {
     // Private data
 
-        const fvMesh& mesh_;
-        const Time& runTime_;
+        fvMesh& mesh_;
+        Time& runTime_;
 
         word pName_;
         word uName_;
         word regionName_;
         label mapInterval_;
+
+        //- Acoustic sub-steps per flow step
+        label subCycles_;
+
+        //- Flow fields whose old-time history must not be shifted
+        wordList protectFields_;
 
         //- Rescale the mapped source to preserve its volume integral
         bool conservativeSource_;
@@ -89,8 +95,8 @@ public:
 
         pcweCoupler
         (
-            const fvMesh& mesh,
-            const Time& runTime,
+            fvMesh& mesh,
+            Time& runTime,
             const dictionary& dict
         );
 

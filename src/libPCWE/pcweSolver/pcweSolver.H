@@ -269,6 +269,20 @@ public:
     // Access
 
         const volScalarField& psiaField() const { return psia; }
+
+        //- Non-const access (sub-cycling: save/restore the history)
+        volScalarField& psiaRef() { return psia; }
+
+        //- Overwrite the leapfrog history (psi^n, psi^{n-1})
+        void setHistory
+        (
+            const volScalarField& psiN,
+            const volScalarField& psiNm1
+        )
+        {
+            psia.oldTime() == psiN;
+            psia.oldTime().oldTime() == psiNm1;
+        }
         volScalarField& psiaField() { return psia; }
 
         const volScalarField& paField() const { return pa; }
