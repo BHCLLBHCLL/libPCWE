@@ -461,6 +461,17 @@ else
     fail "source filter spectrum"
 fi
 
+# --- T18 harmonic impedance tube -------------------------------------------
+say "T18 frequency-domain tube with matched impedance"
+d="$W/harmonicImp"
+cp -r "$ROOT/tests/harmonicImpedance" "$d"
+rm -rf "$d"/1 "$d"/log.* "$d"/constant/polyMesh 2>/dev/null || true
+if ( cd "$d" && blockMesh > log.blockMesh 2>&1 && pcweHarmonicFoam > log.run 2>&1 && python3 check.py 2>&1 | tail -1 | grep -q PASS ); then
+    pass "matched impedance gives a uniform outgoing wave"
+else
+    fail "harmonic impedance"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
