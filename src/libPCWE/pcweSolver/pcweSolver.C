@@ -513,6 +513,14 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
             false
         )
     ),
+    sourceFilterPasses
+    (
+        pcweProperties.subOrEmptyDict("source").getOrDefault<label>
+        (
+            "filterPasses",
+            0
+        )
+    ),
     UbarPtr(readUbar(mesh, runTime, pcweProperties)),
     UbarZero
     (
@@ -930,6 +938,8 @@ void pcweSolver::updateSource()
 
         source.correctBoundaryConditions();
     }
+
+    applySourceFilter();
 }
 
 
@@ -937,7 +947,67 @@ void pcweSolver::setSource(const volScalarField& S)
 {
     source == S;
     source.correctBoundaryConditions();
+
+    applySourceFilter();
 }
+
+
+void pcweSolver::applySourceFilter()
+{
+    if (sourceFilterPasses <= 0)
+    {
+        return;
+    }
+
+    volScalarField alpha
+    (
+        IOobject
+        (
+            "sourceFilterAlpha", runTime.timeName(), mesh,
+            IOobject::NO_READ, IOobject::NO_WRITE, false
+        ),
+        mesh,
+        dimensionedScalar("alpha", dimArea, Zero)
+    );
+
+    const scalarField& V = mesh.V();
+    scalarField& a = alpha.primitiveFieldRef();
+
+    forAll(a, celli)
+    {
+        a[celli] = 0.05*sqr(Foam::cbrt(V[celli]));
+    }
+
+    for (label pass = 0; pass < sourceFilterPasses; ++pass)
+    {
+        // Filter a copy whose boundary values equal the adjacent cell
+        // values, so the boundary faces carry no flux and the smoothing is
+        // integral-preserving regardless of the field's actual BC type.
+        volScalarField Sf(source);
+
+        forAll(Sf.boundaryField(), patchi)
+        {
+            fvPatchScalarField& pf = Sf.boundaryFieldRef()[patchi];
+
+            if (pf.type() != "empty")
+            {
+                pf == pf.patchInternalField();
+            }
+        }
+
+        source += alpha*fvc::laplacian(Sf);
+    }
+
+    source.correctBoundaryConditions();
+
+    if (runTime.timeIndex() <= 1)
+    {
+        Info<< "pcweSolver: source filtered with " << sourceFilterPasses
+            << " Laplacian passes" << endl;
+    }
+}
+
+
 
 
 void pcweSolver::advance()

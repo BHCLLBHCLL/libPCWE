@@ -120,6 +120,9 @@ class pcweSolver
         vector sourceSeparation;
         vector sourceSeparation2;
         bool sourceWrite;
+
+        //- Number of Laplacian smoothing passes applied to the source
+        label sourceFilterPasses;
         autoPtr<pcweTimeInterpolation> sourceInterp;
 
         //- Mean flow for the convective correction
@@ -216,6 +219,9 @@ public:
 
         //- Set the source field directly (in-situ coupling)
         void setSource(const volScalarField& S);
+
+        //- Apply the optional Laplacian source filter
+        void applySourceFilter();
 
         //- Advance the acoustic field by one time step
         void advance();

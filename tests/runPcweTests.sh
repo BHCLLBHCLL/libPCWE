@@ -396,6 +396,14 @@ else
     fail "source integral not preserved"
 fi
 
+# --- T11 conservative source filter ----------------------------------------
+say "T11 source low-pass filter"
+if python3 "$ROOT/tests/sourceFilter/sourceFilterCheck.py" 2>&1 | tail -3 | grep -q PASS; then
+    pass "source filter attenuates and preserves the integral"
+else
+    fail "source filter"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
