@@ -699,6 +699,28 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
         )
     )
 {
+    // Input validation
+    if (c0.value() <= 0)
+    {
+        FatalErrorInFunction
+            << "c0 must be positive, got " << c0.value()
+            << exit(FatalError);
+    }
+
+    if (rho0.value() <= 0)
+    {
+        FatalErrorInFunction
+            << "rho0 must be positive, got " << rho0.value()
+            << exit(FatalError);
+    }
+
+    if (maxAcousticCo <= 0 || maxAcousticCo > 1)
+    {
+        FatalErrorInFunction
+            << "maxAcousticCo must be in (0, 1], got " << maxAcousticCo
+            << exit(FatalError);
+    }
+
     // Manufactured-solution verification (MMS) configuration. The source and
     // the exact solution share the parameters, so the test cannot drift.
     if (sourceType == "manufactured1D")

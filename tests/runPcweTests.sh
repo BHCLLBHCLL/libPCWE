@@ -491,6 +491,14 @@ else
     fail "acoustic sub-cycling"
 fi
 
+# --- T21 input validation ---------------------------------------------------
+say "T21 input validation (fail-fast)"
+if python3 "$ROOT/tests/validation/checkValidation.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "non-positive c0 aborts and a valid case runs"
+else
+    fail "input validation"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
