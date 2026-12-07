@@ -1,6 +1,6 @@
 # libPCWE regression tests
 
-`runPcweTests.sh` runs the checks below (a few minutes in total):
+`runPcweTests.sh` runs the checks below (about five minutes in total):
 
 | ID | Check | Pass criterion |
 |----|-------|----------------|
@@ -14,10 +14,14 @@
 | T8 | dipole / quadrupole sources | dipole: m0 = 0, m1x != 0, odd under x-mirror; quadrupole: m0 = m1 = 0, odd under x-mirror |
 | T9 | 2D MMS with non-symmetric grad(U) | L2 drops by ~4x from N=20 to N=40 |
 | T10 | conservative source mapping (coupledCavity) | acoustic source integral equals the flow-side integral after scaling |
+| T11 | source low-pass filter | near-Nyquist peak attenuated, volume integral preserved |
+| T12 | restart continuity | restarted run reproduces the continuous run |
+| T13 | 2D dipole directivity | p45/p0 and p60/p0 within 15% of cos(theta) |
 
 T1-T6 work on temporary copies of `tutorials/pulse1D`; T7 uses
-`tests/mms1D`, T8 `tests/sources2D`, T9 `tests/mms2D` and T10
-`tutorials/coupledCavity` (each has its own README). The repository is never
+`tests/mms1D`, T8 `tests/sources2D`, T9 `tests/mms2D`, T10
+`tutorials/coupledCavity`, T11 `tests/sourceFilter`, T12 `tests/restart`
+and T13 `tests/dipole2D` (each has its own README). The repository is never
 modified.
 
 ```sh

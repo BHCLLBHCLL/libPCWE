@@ -1,0 +1,31 @@
+FoamFile { version 2.0; format ascii; class dictionary; object controlDict; }
+application     pcweFoam;
+libs            (libPCWE);
+startFrom       startTime;
+startTime       0;
+stopAt          endTime;
+endTime         0.012;
+deltaT          1.1661807580174927e-05;
+adjustTimeStep  false;
+writeControl    timeStep;
+writeInterval   100000;
+writeFormat     ascii;
+writePrecision  10;
+runTimeModifiable false;
+functions
+{
+    probes
+    {
+        type            probes;
+        libs            ("libutilityFunctionObjects");
+        writeControl    timeStep;
+        writeInterval   1;
+        fields          (pa);
+        probeLocations
+        (
+            (0.30 0.00 0.005)
+            (0.212132 0.212132 0.005)
+            (0.15 0.259808 0.005)
+        );
+    }
+}

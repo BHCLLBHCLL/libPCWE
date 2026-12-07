@@ -412,6 +412,17 @@ else
     fail "restart continuity"
 fi
 
+# --- T13 dipole directivity (2D) -------------------------------------------
+say "T13 2D dipole directivity"
+d="$W/dip2d"
+cp -r "$ROOT/tests/dipole2D" "$d"
+rm -rf "$d"/postProcessing "$d"/log.* "$d"/[0-9]*.* 2>/dev/null || true
+if ( cd "$d" && ./Allrun > run.log 2>&1 && grep -q PASS run.log ); then
+    pass "dipole directivity matches cos(theta)"
+else
+    fail "dipole directivity"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
