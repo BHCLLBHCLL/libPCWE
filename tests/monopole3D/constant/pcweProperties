@@ -1,0 +1,24 @@
+FoamFile { version 2.0; format ascii; class dictionary; object pcweProperties; }
+c0              343;
+rho0            1.206;
+maxAcousticCo   0.4;
+monitorInterval 1000;
+initialisation { type none; }
+source
+{
+    type            sinusoidalSphere;
+    amplitude       10;
+    frequency       500;
+    origin          (0 0 0);
+    sigma           0.06;
+    duration        1e9;
+    rampTime        0.002;
+    writeSource     true;
+}
+pml
+{
+    active      yes;
+    thickness   0.25;
+    sigmaMax    8000;
+    profile     quadratic;
+}
