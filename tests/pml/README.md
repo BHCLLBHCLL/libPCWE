@@ -72,3 +72,15 @@ absorbing.
 
 runs one case and exits non-zero if R exceeds the threshold (this takes about
 a minute, so it is not part of `tests/runPcweTests.sh`).
+
+## Target reflection (auto sigmaMax)
+
+`pml { reflection 1e-3; }` (instead of `sigmaMax`) computes
+
+    sigmaMax = -(m+1) c ln(R0) / (2 L)
+
+from the polynomial profile order m.  Example: L = 0.15 m, quadratic,
+R0 = 1e-3 at 2 kHz gives sigmaMax ~ 23700 and a measured R = 4.7 %
+(residual 1.2e-4).  The thin layer still limits the low-frequency
+absorption (0.22 lambda at 500 Hz); for production use L >= 0.5 lambda_min
+or a frequency-dependent sigmaMax.

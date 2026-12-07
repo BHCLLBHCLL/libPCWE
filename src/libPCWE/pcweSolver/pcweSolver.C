@@ -236,7 +236,6 @@ void pcweSolver::initialisePML()
     }
 
     const scalar pmlL(pmlDict.get<scalar>("thickness"));
-    const scalar pmlSmax(pmlDict.get<scalar>("sigmaMax"));
     const word pmlProfile(pmlDict.getOrDefault<word>("profile", "quadratic"));
     const word pmlSide(pmlDict.getOrDefault<word>("side", "both"));
 
@@ -244,6 +243,28 @@ void pcweSolver::initialisePML()
     (
         pmlProfile == "linear" ? 1 : (pmlProfile == "cubic" ? 3 : 2)
     );
+
+    scalar pmlSmax(pmlDict.getOrDefault<scalar>("sigmaMax", -1));
+
+    if (pmlSmax <= 0)
+    {
+        const scalar pmlR0(pmlDict.getOrDefault<scalar>("reflection", -1));
+
+        if (pmlR0 <= 0)
+        {
+            FatalErrorInFunction
+                << "pml: either sigmaMax or reflection (target coefficient)"
+                << " must be given" << exit(FatalError);
+        }
+
+        // Standard polynomial-profile estimate:
+        //   R = exp( -(m+1) c sigmaMax / (2 L) )
+        pmlSmax =
+           -(nExp + 1)*Foam::sqrt(gMax(cSqr))*Foam::log(pmlR0)/(2.0*pmlL);
+
+        Info<< "PML: sigmaMax = " << pmlSmax
+            << " 1/s from target reflection " << pmlR0 << endl;
+    }
 
     Info<< "PML: thickness " << pmlL << " m, sigmaMax " << pmlSmax
         << " 1/s, profile " << pmlProfile << ", side " << pmlSide << endl;
