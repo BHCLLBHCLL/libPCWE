@@ -96,3 +96,27 @@ Practical rule: use the auto sigmaMax only when L >= ~0.7 lambda_min; for
 a thin layer at low frequency either increase L or tune sigmaMax down
 (e.g. 4000 at 500 Hz with L = 0.15 m gives 37 %, still poor) - the layer
 thickness is the real limit.
+
+## CFS-PML status (2026-12-08)
+
+The complex-frequency-shifted stretch (kappa) was attempted three times and
+reverted each time:
+
+1. separate kappa volScalarFields with sigma -> sigma/kappa and
+   c^2 -> c^2/kappa^2: the case ran to completion but the process aborted
+   at exit ("stack smashing detected");
+2. kappa derived from the sigma field with a **scalar** sigmaMax:
+   dimension mismatch (sigma/sigmaMax is not dimensionless);
+3. the same with a dimensioned sigmaMax: segfault.
+
+CFS-PML therefore remains unimplemented.  A correct implementation needs
+its own ADE/auxiliary-variable derivation and a stability analysis; the
+current split-field layer (classical Berenger form) is what ships.
+
+## 2D reflection test (design lesson)
+
+A 2D duct (0.1 m wide, PML on one side, rigid side walls) was also tried
+at 1-2 kHz.  The first duct mode cuts on at c/(2*0.1) = 1715 Hz, and the
+evanescent higher modes plus the wall reflections contaminate the two-wave
+fit (residual 0.5-0.75), so the 1D multi-probe tests remain the reliable
+PML check.
