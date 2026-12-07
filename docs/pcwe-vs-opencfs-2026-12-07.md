@@ -180,10 +180,19 @@ libPCWE：均匀 c0/ρ0。笔记本热算例本身有温度梯度，声速变化
 
 ### 4.4 源模型
 
-openCFS：体源密度（`acousticSourceDensity`）、Lighthill 张量（`LighthillVector`）、
-法向速度、节点 rhs。libPCWE 只有 `-(1/ρ0)Dp/Dt`。
-方向：增加 Lighthill/偶极子源（对喷流/钝体），以及"源区裁剪 + 面通量修正"
-（对应 openCFS 的 Lighthill 边界裁剪思想）。
+openCFS：体源密度（acousticSourceDensity）、Lighthill 张量（LighthillVector）、
+法向速度、节点 rhs。
+
+libPCWE 现状：体积源密度（source::type field，快照时间插值）、单极
+（sinusoidalSphere）、偶极/四极（dipole/quadrupole，含分离距与源矩校验）、
+源区低通（filterPasses，积分守恒）与源映射积分守恒（T10/T11）；**Lighthill
+张量源尚未实现**。
+
+**Lighthill 实现要点（2026-12-08 试做结论）**：直接对张量取双散度
+div(div(T)) 的量纲是 Pa/m^2（[1 -3 -2]），而 PCWE 势方程右端源是 [0 2 -3]
+（m^2/s^3），两者不能直接相等。若要做，必须先给出 PCWE 势形式下的 Lighthill
+推导（含 rho0、c0 的换算与源区裁剪的面通量修正），不能简单把双散度塞进源项。
+本轮试做版本因量纲不一致被回退（曾触发 dimensionSet 断言）。
 
 ### 4.5 旋转域
 
