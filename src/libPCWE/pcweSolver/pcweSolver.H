@@ -72,6 +72,9 @@ class pcweSolver
         //- Ambient density [kg/m^3]
         dimensionedScalar rho0;
 
+        //- Sound speed squared field [m^2/s^2] (uniform unless 0/c is read)
+        volScalarField cSqr;
+
         //- Maximum acoustic Courant number
         scalar maxAcousticCo;
 
@@ -163,6 +166,14 @@ class pcweSolver
         autoPtr<volTensorField> diagZPsl;
 
     // Private Member Functions
+
+        //- Read the optional sound-speed field c (uniform c0 otherwise)
+        static volScalarField readCSqr
+        (
+            fvMesh& mesh,
+            const Time& runTime,
+            const dimensionedScalar& c0
+        );
 
         //- Read the optional mean-flow field (or build the MMS field)
         static autoPtr<volVectorField> readUbar

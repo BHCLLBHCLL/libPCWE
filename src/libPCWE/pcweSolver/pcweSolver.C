@@ -32,6 +32,61 @@ namespace Foam
 
 // * * * * * * * * * * * * * * * * Private Member Functions  * * * * * * * * //
 
+volScalarField pcweSolver::readCSqr
+(
+    fvMesh& mesh,
+    const Time& runTime,
+    const dimensionedScalar& c0
+)
+{
+    const dimensionedScalar c0sq
+    (
+        "c0sq",
+        sqr(c0.dimensions()),
+        sqr(c0.value())
+    );
+
+    auto makeField = [&]()
+    {
+        return volScalarField
+        (
+            IOobject
+            (
+                "cSqr", runTime.timeName(), mesh,
+                IOobject::NO_READ, IOobject::NO_WRITE, false
+            ),
+            mesh,
+            c0sq
+        );
+    };
+
+    IOobject cHeader
+    (
+        "c",
+        runTime.timeName(),
+        mesh,
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE,
+        false
+    );
+
+    if (cHeader.typeHeaderOk<volScalarField>(true))
+    {
+        const volScalarField c(cHeader, mesh);
+
+        Info<< "Variable sound speed: c in [" << gMin(c) << ", "
+            << gMax(c) << "] m/s" << endl;
+
+        volScalarField cSqr(makeField());
+        cSqr == sqr(c);
+
+        return cSqr;
+    }
+
+    return makeField();
+}
+
+
 autoPtr<volVectorField> pcweSolver::readUbar
 (
     fvMesh& mesh,
@@ -348,9 +403,10 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     ),
     c0("c0", dimVelocity, pcweProperties),
     rho0("rho0", dimDensity, pcweProperties),
+    cSqr(readCSqr(mesh, runTime, c0)),
     maxAcousticCo(pcweProperties.getOrDefault<scalar>("maxAcousticCo", 0.4)),
     fMax(pcweProperties.getOrDefault<scalar>("fMax", -1)),
-    waveSpeed(c0.value()),
+    waveSpeed(Foam::sqrt(gMax(cSqr))),
     dxMin(gMin(Foam::pow(mesh.V().field(), 1.0/3.0))),
     dxMax(gMax(Foam::pow(mesh.V().field(), 1.0/3.0))),
     psia
@@ -959,7 +1015,7 @@ void pcweSolver::advance()
         (
             "psiaXNew",
             2.0*X - Xold
-          + dt2S*sqr(c0)*lapX
+          + dt2S*cSqr*lapX
           + dt2S*source
         );
 
@@ -967,14 +1023,14 @@ void pcweSolver::advance()
         (
             "psiaYNew",
             2.0*Y - Yold
-          + dt2S*sqr(c0)*lapY
+          + dt2S*cSqr*lapY
         );
 
         volScalarField Znew
         (
             "psiaZNew",
             2.0*Z - Zold
-          + dt2S*sqr(c0)*lapZ
+          + dt2S*cSqr*lapZ
         );
 
         if (pmlFormulation == "splitField")
@@ -1012,7 +1068,7 @@ void pcweSolver::advance()
         fvScalarMatrix psiaEqn
         (
             fvm::d2dt2(psia)
-          - sqr(c0)*fvc::laplacian(psia)
+          - cSqr*fvc::laplacian(psia)
          ==
             source + fvOptions_.d2dt2(psia)
         );
