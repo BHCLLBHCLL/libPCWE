@@ -370,6 +370,32 @@ else
     fail "2D operator: no convergence (${E20} -> ${E40})"
 fi
 
+# --- T10 conservative source mapping (coupledCavity) ------------------------
+say "T10 conservative source mapping (coupledCavity)"
+CAV="$ROOT/tutorials/coupledCavity"
+d="$W/cav"
+cp -r "$CAV" "$d"
+rm -rf "$d"/processor* "$d"/postProcessing "$d"/log.* 2>/dev/null || true
+sed -i 's/^endTime .*/endTime         3e-5;/' "$d/system/controlDict"
+( cd "$d" && blockMesh > log.blockMesh 2>&1 && blockMesh -region acoustic > log.blockMeshAc 2>&1 && pimplePcweFoam > log.run 2>&1 )
+
+if python3 - "$d/log.run" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+m = re.findall(r'flow = ([0-9.eE+-]+), acoustic = ([0-9.eE+-]+), scale = ([0-9.eE+-]+)', s)
+ms = re.findall(r'scaled acoustic = ([0-9.eE+-]+)', s)
+if not m or not ms:
+    sys.exit(1)
+f = float(m[-1][0])
+sa = float(ms[-1])
+sys.exit(0 if abs(sa - f) <= 1e-10*abs(f) else 1)
+PY
+then
+    pass "source integral preserved after mapping"
+else
+    fail "source integral not preserved"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

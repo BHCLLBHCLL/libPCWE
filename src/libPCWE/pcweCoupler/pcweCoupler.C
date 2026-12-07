@@ -21,6 +21,7 @@ License
 #include "fvcGrad.H"
 #include "fvcDdt.H"
 #include "fvcReconstruct.H"
+#include "fvcVolumeIntegrate.H"
 #include "polyMesh.H"
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
@@ -97,6 +98,7 @@ Foam::pcweCoupler::pcweCoupler
     uName_(dict.getOrDefault<word>("uField", "U")),
     regionName_(dict.getOrDefault<word>("acousticRegion", "acoustic")),
     mapInterval_(dict.getOrDefault<label>("mapInterval", 1)),
+    conservativeSource_(dict.getOrDefault<bool>("conservativeSource", true)),
     mapAge_(0)
 {
     initialise();
@@ -212,6 +214,48 @@ bool Foam::pcweCoupler::execute()
     {
         Info<< "pcweCoupler: mapped, max|Sac| = "
             << gMax(mag(Sac.primitiveField())) << endl;
+    }
+
+    // The volume-weighted mapping is integral-conserving when the acoustic
+    // region covers the flow region; enforce it explicitly and report the
+    // residual (this also guards against partial coverage).
+    if (conservativeSource_)
+    {
+        const boundBox& fb = mesh_.bounds();
+        const boundBox& ab = acMeshPtr_().bounds();
+
+        bool covers = true;
+        for (direction cmpt = 0; cmpt < 3; ++cmpt)
+        {
+            covers =
+                covers
+             && ab.min()[cmpt] <= fb.min()[cmpt]
+             && ab.max()[cmpt] >= fb.max()[cmpt];
+        }
+
+        const scalar srcInt(fvc::domainIntegrate(S).value());
+        const scalar tgtInt(fvc::domainIntegrate(Sac).value());
+
+        if (covers && mag(tgtInt) > VSMALL)
+        {
+            const scalar scale(srcInt/tgtInt);
+            Sac *= scale;
+
+            if (runTime_.timeIndex() <= 3)
+            {
+                Info<< "pcweCoupler: conservative source, flow = "
+                    << srcInt << ", acoustic = " << tgtInt
+                    << ", scale = " << scale << endl;
+                Info<< "pcweCoupler: scaled acoustic = "
+                    << fvc::domainIntegrate(Sac).value() << endl;
+            }
+        }
+        else if (runTime_.timeIndex() <= 3)
+        {
+            Info<< "pcweCoupler: acoustic region does not cover the flow"
+                << " region - source integral not rescaled (flow = "
+                << srcInt << ", acoustic = " << tgtInt << ")" << endl;
+        }
     }
 
     solver_->setSource(Sac);

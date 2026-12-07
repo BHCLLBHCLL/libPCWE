@@ -65,6 +65,9 @@ class pcweCoupler
         word regionName_;
         label mapInterval_;
 
+        //- Rescale the mapped source to preserve its volume integral
+        bool conservativeSource_;
+
         autoPtr<fvMesh> acMeshPtr_;
         autoPtr<pcweSolver> solver_;
         autoPtr<meshToMesh> mapper_;
