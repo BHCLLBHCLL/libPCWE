@@ -278,6 +278,10 @@ taskset -c 48-55 ./membw 8 48 4
 记录 s/步、continuity error、p 残差；最后用 `acousticData/mic_*-time.dat`
 与 FWH 做 1/3 倍频程对比（C.16.4 方法），确认目标频段偏差 <2 dB。
 
+配套的候选配置在 [`config/`](../config/README.md)：`fvSolution.opt`（B1–B4 + C2 的
+`correctPhiEvery`）与 `Allrun.pinned`（A1 的 24 ranks 绑核启动）。在补丁合入前，
+`correctPhiEvery` 会被忽略，等同每步 correctPhi（安全、无收益）。
+
 ---
 
 ## 8. 与既有文档的关系

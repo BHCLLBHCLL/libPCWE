@@ -63,4 +63,5 @@ interpolation and the cylinder benchmark (CYLinCF-01 / FLOW-01).
 Production-run profiling (2026-12-07, 48 ranks, 9 M cells): per-phase step
 cost, hardware utilisation and the prioritised optimisation plan are in
 [docs/performance-2026-12-07.md](docs/performance-2026-12-07.md); the
-read-only probes live in [tools/hwprobe](tools/hwprobe).
+read-only probes live in [tools/hwprobe](tools/hwprobe); the candidate
+production dictionaries are in [config/](config/README.md).

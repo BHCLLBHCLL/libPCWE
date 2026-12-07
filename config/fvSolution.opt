@@ -1,0 +1,90 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2412                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSolution;
+}
+// Optimised variant.  Differences from the running system/fvSolution are
+// marked with "OPT".  Validate with a 15-step A/B before production use.
+
+solvers
+{
+    p
+    {
+        solver          GAMG;
+        smoother        DIC;              // OPT was DICGaussSeidel
+        tolerance       1e-6;
+        relTol          0.1;
+        maxIter         40;
+        nCellsInCoarsestLevel 2000;       // OPT was 200
+        nPreSweeps      0;
+        nPostSweeps     1;
+        nFinestSweeps   1;
+        cacheAgglomeration true;
+    }
+
+    pFinal
+    {
+        $p;
+        tolerance       1e-6;
+        relTol          0.05;             // OPT was 0.01
+        maxIter         50;
+    }
+
+    "pcorr.*"
+    {
+        solver          GAMG;
+        smoother        DIC;              // OPT
+        tolerance       1e-2;
+        relTol          0.3;              // OPT was 0.1
+        maxIter         4;                // OPT was 20
+        nCellsInCoarsestLevel 2000;       // OPT was 200
+        nPreSweeps      0;
+        nPostSweeps     1;
+        nFinestSweeps   1;
+        cacheAgglomeration true;
+    }
+
+    U
+    {
+        solver          smoothSolver;
+        smoother        GaussSeidel;
+        nSweeps         1;
+        tolerance       1e-6;
+        relTol          0.1;
+        maxIter         5;
+    }
+
+    UFinal
+    {
+        $U;
+        relTol          0.1;
+    }
+}
+
+PIMPLE
+{
+    momentumPredictor yes;
+    correctPhi        yes;
+    correctPhiEvery   4;        // OPT: requires the small solver patch, see patches/
+    nOuterCorrectors  1;
+    nCorrectors       1;        // OPT was 2 (validate continuity error)
+    nNonOrthogonalCorrectors 0;
+}
+
+relaxationFactors
+{
+    equations
+    {
+        "U.*"           1;
+    }
+}
