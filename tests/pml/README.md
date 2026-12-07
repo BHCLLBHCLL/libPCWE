@@ -79,8 +79,20 @@ a minute, so it is not part of `tests/runPcweTests.sh`).
 
     sigmaMax = -(m+1) c ln(R0) / (2 L)
 
-from the polynomial profile order m.  Example: L = 0.15 m, quadratic,
-R0 = 1e-3 at 2 kHz gives sigmaMax ~ 23700 and a measured R = 4.7 %
-(residual 1.2e-4).  The thin layer still limits the low-frequency
-absorption (0.22 lambda at 500 Hz); for production use L >= 0.5 lambda_min
-or a frequency-dependent sigmaMax.
+from the polynomial profile order m.  With L = 0.15 m (quadratic,
+R0 = 1e-3, sigmaMax ~ 23700) the measured reflection is strongly
+frequency dependent:
+
+| f (Hz) | R (measured) | L/lambda |
+|---:|---:|---:|
+| 500  | 67.0 % | 0.22 |
+| 2000 | 4.7 %  | 0.87 |
+| 8000 | 5.8e-04 | 3.5 |
+
+The formula is frequency independent: at low frequency a thin layer is
+limited by its thickness (the interface reflection dominates and a large
+sigmaMax makes it worse), while at high frequency it reaches the target.
+Practical rule: use the auto sigmaMax only when L >= ~0.7 lambda_min; for
+a thin layer at low frequency either increase L or tune sigmaMax down
+(e.g. 4000 at 500 Hz with L = 0.15 m gives 37 %, still poor) - the layer
+thickness is the real limit.
