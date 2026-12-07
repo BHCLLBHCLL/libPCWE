@@ -1,0 +1,23 @@
+FoamFile { version 2.0; format ascii; class dictionary; object pcweProperties; }
+c0              1;
+rho0            1;
+maxAcousticCo   0.4;
+flowFormulation standard;
+convectionScheme plain;   // the manufactured source assumes the plain form
+initialisation { type none; }
+source
+{
+    type            manufactured2D;
+    amplitude       1;
+    kx              3.141592653589793;
+    ky              3.141592653589793;
+    omega           2.0;
+    a               0.2;
+    b               0.1;
+}
+verification
+{
+    active          true;
+    interval        1;
+}
+monitorInterval 1000000;

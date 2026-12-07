@@ -136,9 +136,12 @@ class pcweSolver
         label verifyInterval;
         scalar mmsAmplitude;
         scalar mmsKx;
+        scalar mmsKy;
         scalar mmsOmega;
         scalar mmsU0;
         scalar mmsU1;
+        scalar mmsA;
+        scalar mmsB;
         autoPtr<OFstream> verifyFile;
 
         //- Split-field PML
@@ -161,8 +164,13 @@ class pcweSolver
 
     // Private Member Functions
 
-        //- Read the optional mean-flow field
-        static autoPtr<volVectorField> readUbar(fvMesh& mesh, const Time& runTime);
+        //- Read the optional mean-flow field (or build the MMS field)
+        static autoPtr<volVectorField> readUbar
+        (
+            fvMesh& mesh,
+            const Time& runTime,
+            const dictionary& props
+        );
 
         //- Create the split-field PML fields
         void initialisePML();

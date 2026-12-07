@@ -30,7 +30,7 @@ do
         pcweFoam > log.pcweFoam 2>&1
         L2=$(tail -1 postProcessing/verification/error.dat | awk '{print $2}')
         if [ -n "$prev" ]; then
-            ORD=$(python3 -c "import math;print('%.2f'%math.log($prev/$L2)/math.log(2))")
+            ORD=$(awk -v a="$prev" -v b="$L2" 'BEGIN{printf "%.2f", log(a/b)/log(2)}')
         else
             ORD="-"
         fi

@@ -343,6 +343,33 @@ else
     fail "quadrupole source moments"
 fi
 
+# --- T9 2D manufactured solution (non-symmetric grad U) ---------------------
+say "T9  2D MMS (non-symmetric grad U)"
+MMS2="$ROOT/tests/mms2D"
+
+run_mms2()   # $1=dir $2=N -> L2
+{
+    local d="$1" n="$2"
+    cp -r "$MMS2" "$d"
+    rm -rf "$d"/0/psia "$d"/postProcessing "$d"/log.* 2>/dev/null || true
+    sed -i "s/([0-9]\+ [0-9]\+ 1)/($n $n 1)/" "$d/system/blockMeshDict"
+    local dt
+    dt=$(python3 -c "print(0.2/$n)")
+    sed -i "s/^deltaT .*/deltaT          $dt;/" "$d/system/controlDict"
+    ( cd "$d" && blockMesh > log.blockMesh 2>&1 && python3 makeFields.py "$n" && pcweFoam > log.pcweFoam 2>&1 )
+    tail -1 "$d/postProcessing/verification/error.dat" | awk '{print $2}'
+}
+
+E20=$(run_mms2 "$W/mms2d_20" 20)
+E40=$(run_mms2 "$W/mms2d_40" 40)
+
+say "    MMS2 L2: N=20 ${E20} -> N=40 ${E40}"
+if [ -n "$E20" ] && [ -n "$E40" ] && awk -v a="$E20" -v b="$E40" 'BEGIN{exit !(b < 0.35*a)}'; then
+    pass "2D operator second order under refinement"
+else
+    fail "2D operator: no convergence (${E20} -> ${E40})"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

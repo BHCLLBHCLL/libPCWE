@@ -32,8 +32,73 @@ namespace Foam
 
 // * * * * * * * * * * * * * * * * Private Member Functions  * * * * * * * * //
 
-autoPtr<volVectorField> pcweSolver::readUbar(fvMesh& mesh, const Time& runTime)
+autoPtr<volVectorField> pcweSolver::readUbar
+(
+    fvMesh& mesh,
+    const Time& runTime,
+    const dictionary& props
+)
 {
+    // Manufactured 2D solution: build U = (a*y, b*x, 0) analytically so the
+    // verification does not depend on a hand-written boundary field.
+    if
+    (
+        props.subOrEmptyDict("source").getOrDefault<word>("type", "none")
+     == "manufactured2D"
+    )
+    {
+        const dictionary& src(props.subOrEmptyDict("source"));
+        const scalar a(src.get<scalar>("a"));
+        const scalar b(src.get<scalar>("b"));
+
+        autoPtr<volVectorField> ptr
+        (
+            new volVectorField
+            (
+                IOobject
+                (
+                    "Ubar",
+                    runTime.timeName(),
+                    mesh,
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                mesh,
+                dimensionedVector("Ubar", dimVelocity, Zero)
+            )
+        );
+
+        vectorField& U = ptr().primitiveFieldRef();
+        const vectorField& C = mesh.C();
+
+        forAll(U, celli)
+        {
+            U[celli] = vector(a*C[celli].y(), b*C[celli].x(), 0);
+        }
+
+        forAll(ptr().boundaryField(), patchi)
+        {
+            fvPatchVectorField& pf = ptr().boundaryFieldRef()[patchi];
+
+            if (pf.type() == "empty")
+            {
+                continue;
+            }
+
+            const vectorField& Cf = pf.patch().Cf();
+
+            forAll(pf, i)
+            {
+                pf[i] = vector(a*Cf[i].y(), b*Cf[i].x(), 0);
+            }
+        }
+
+        Info<< "MMS: analytic mean flow U = (" << a << "*y, "
+            << b << "*x, 0)" << endl;
+
+        return ptr;
+    }
+
     IOobject UbarHeader
     (
         "Ubar",
@@ -375,7 +440,7 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
             false
         )
     ),
-    UbarPtr(readUbar(mesh, runTime)),
+    UbarPtr(readUbar(mesh, runTime, pcweProperties)),
     UbarZero
     (
         IOobject
@@ -418,9 +483,12 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     verifyInterval(1),
     mmsAmplitude(0),
     mmsKx(0),
+    mmsKy(0),
     mmsOmega(0),
     mmsU0(0),
     mmsU1(0),
+    mmsA(0),
+    mmsB(0),
     usePML(false),
     pmlFormulation
     (
@@ -448,6 +516,22 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
             << " U=(" << mmsU0 << " + " << mmsU1 << "*x, 0, 0)"
             << "  flowFormulation=" << flowFormulation << endl;
     }
+    else if (sourceType == "manufactured2D")
+    {
+        const dictionary& mmsDict(pcweProperties.subOrEmptyDict("source"));
+
+        mmsAmplitude = mmsDict.get<scalar>("amplitude");
+        mmsKx = mmsDict.get<scalar>("kx");
+        mmsKy = mmsDict.get<scalar>("ky");
+        mmsOmega = mmsDict.get<scalar>("omega");
+        mmsA = mmsDict.get<scalar>("a");
+        mmsB = mmsDict.get<scalar>("b");
+
+        Info<< "MMS source (2D): A=" << mmsAmplitude << " k=(" << mmsKx
+            << "," << mmsKy << ") omega=" << mmsOmega
+            << " U=(" << mmsA << "*y, " << mmsB << "*x, 0)"
+            << "  flowFormulation=" << flowFormulation << endl;
+    }
 
     const dictionary& verifyDict
     (
@@ -457,11 +541,16 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     verifyActive = verifyDict.getOrDefault<bool>("active", false);
     verifyInterval = max(verifyDict.getOrDefault<label>("interval", 1), 1);
 
-    if (verifyActive && sourceType != "manufactured1D")
+    if
+    (
+        verifyActive
+     && sourceType != "manufactured1D"
+     && sourceType != "manufactured2D"
+    )
     {
         FatalIOErrorInFunction(verifyDict)
             << "verification is only available with"
-            << " source::type manufactured1D"
+            << " source::type manufactured1D or manufactured2D"
             << exit(FatalIOError);
     }
 
@@ -718,6 +807,52 @@ void pcweSolver::updateSource()
             // physical PCWE  D2psi/Dt2 - c0^2 laplacian(psi) = S.  Hence the
             // manufactured source is S = psi_tt - c0^2 psi_xx + conv.
             s[celli] = psiTT - c0Sqr*psiXX + conv;
+        }
+
+        source.correctBoundaryConditions();
+    }
+    else if (sourceType == "manufactured2D")
+    {
+        const vectorField& Cc = mesh.C().field();
+        scalarField& s = source.primitiveFieldRef();
+
+        const scalar t = runTime.value();
+        const scalar ct = Foam::cos(mmsOmega*t);
+        const scalar st = Foam::sin(mmsOmega*t);
+        const scalar c0Sqr = sqr(c0.value());
+
+        forAll(Cc, celli)
+        {
+            const scalar x = Cc[celli].x();
+            const scalar y = Cc[celli].y();
+
+            const scalar sx = Foam::sin(mmsKx*x);
+            const scalar cx = Foam::cos(mmsKx*x);
+            const scalar sy = Foam::sin(mmsKy*y);
+            const scalar cy = Foam::cos(mmsKy*y);
+
+            // U = (a*y, b*x, 0): non-symmetric grad(U), div(U) = 0
+            const scalar Ux = mmsA*y;
+            const scalar Uy = mmsB*x;
+
+            const scalar psiX  = mmsAmplitude*mmsKx*cx*sy*ct;
+            const scalar psiY  = mmsAmplitude*mmsKy*sx*cy*ct;
+            const scalar psiXX = -mmsAmplitude*mmsKx*mmsKx*sx*sy*ct;
+            const scalar psiYY = -mmsAmplitude*mmsKy*mmsKy*sx*sy*ct;
+            const scalar psiXY = mmsAmplitude*mmsKx*mmsKy*cx*cy*ct;
+            const scalar psiTT = -mmsAmplitude*mmsOmega*mmsOmega*sx*sy*ct;
+            const scalar psiXT = -mmsAmplitude*mmsKx*mmsOmega*cx*sy*st;
+            const scalar psiYT = -mmsAmplitude*mmsKy*mmsOmega*sx*cy*st;
+
+            const scalar gX = mmsA*y*psiXX + mmsB*psiY + mmsB*x*psiXY;
+            const scalar gY = mmsA*psiX + mmsA*y*psiXY + mmsB*x*psiYY;
+
+            const scalar conv =
+                2.0*(Ux*psiXT + Uy*psiYT)
+              + (mmsA*mmsB*x*psiX + mmsA*mmsB*y*psiY)
+              + (Ux*gX + Uy*gY);
+
+            s[celli] = psiTT - c0Sqr*(psiXX + psiYY) + conv;
         }
 
         source.correctBoundaryConditions();
@@ -1087,10 +1222,20 @@ void pcweSolver::writeVerification()
 
     forAll(Cc, celli)
     {
-        const scalar exact
-        (
-            mmsAmplitude*Foam::sin(mmsKx*Cc[celli].x())*ct
-        );
+        scalar exact = 0;
+
+        if (sourceType == "manufactured2D")
+        {
+            exact =
+                mmsAmplitude
+               *Foam::sin(mmsKx*Cc[celli].x())
+               *Foam::sin(mmsKy*Cc[celli].y())
+               *ct;
+        }
+        else
+        {
+            exact = mmsAmplitude*Foam::sin(mmsKx*Cc[celli].x())*ct;
+        }
 
         const scalar e = psi[celli] - exact;
 

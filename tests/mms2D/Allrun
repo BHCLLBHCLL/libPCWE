@@ -1,0 +1,13 @@
+#!/bin/bash
+set -e
+CASE="${0%/*}"; cd "$CASE"
+N="${1:-30}"
+export PATH="${ROOT:-../../}platforms/bin:${PATH}"
+export LD_LIBRARY_PATH="${ROOT:-../../}platforms/lib:${LD_LIBRARY_PATH:-}"
+sed -i "s/([0-9]\+ [0-9]\+ 1)/($N $N 1)/" system/blockMeshDict
+blockMesh > log.blockMesh 2>&1
+python3 makeFields.py "$N"
+DT=$(python3 -c "print(0.2/$N)")
+sed -i "s/^deltaT .*/deltaT          $DT;/" system/controlDict
+pcweFoam > log.pcweFoam 2>&1
+tail -1 postProcessing/verification/error.dat

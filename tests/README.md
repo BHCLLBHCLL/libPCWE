@@ -10,12 +10,13 @@
 | T4 | source requested beyond the last snapshot | `outOfRange error` aborts and prints the available window; `hold` completes |
 | T5 | sponge decay rate | E/E0 at t = 0.5 s within 20% of exp(-sigma t) |
 | T6 | convective correction, uniform mean flow | pulse centroids at c0 ± u (0.790 / 1.390 m) |
-| T7 | full convective operator, 1D MMS | L2 error decreases under refinement; `withDivergence` matches `standard` |
+| T7 | full convective operator, 1D MMS | L2 decreases under refinement; `withDivergence` matches `standard` |
 | T8 | dipole / quadrupole sources | dipole: m0 = 0, m1x != 0, odd under x-mirror; quadrupole: m0 = m1 = 0, odd under x-mirror |
+| T9 | 2D MMS with non-symmetric grad(U) | L2 drops by ~4x from N=20 to N=40 |
 
 T1-T6 work on temporary copies of `tutorials/pulse1D`; T7 uses
-`tests/mms1D` (manufactured solution, see its README) and T8 uses
-`tests/sources2D`. The repository is never modified.
+`tests/mms1D`, T8 `tests/sources2D` and T9 `tests/mms2D` (each has its own
+README). The repository is never modified.
 
 ```sh
 source $WM_PROJECT_DIR/etc/bashrc
