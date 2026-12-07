@@ -91,6 +91,9 @@ class pcweSolver
         //- Acoustic pressure [Pa]
         volScalarField pa;
 
+        //- Potential at t^{n-2} (third level for the BDF2 estimate of psi_t)
+        volScalarField psiOld2;
+
         //- Volumetric source [m^2/s^3]
         volScalarField source;
 

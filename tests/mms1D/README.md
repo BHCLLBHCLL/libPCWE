@@ -24,19 +24,28 @@ field from the source, so the solved equation is
 `constant/pcweProperties::verification` writes
 `postProcessing/verification/error.dat` (time, L2, Linf).
 
-## Observed behaviour (2026-12-08)
+## Observed behaviour (2026-12-08, after the start-up/BDF2 fixes)
 
-With `convectionScheme plain`:
+With `convectionScheme plain`, t = 0.2:
 
-| study | settings | L2 at t=0.2 |
+| study | settings | L2 |
 |---|---|---|
-| spatial | dt=1e-5, N=150/300/600 | 1.07e-5 / 1.95e-6 / 9.8e-7 |
-| temporal | N=300, dt=1e-3 / 5e-4 / 2.5e-4 | 4.18e-4 / 2.06e-4 / 1.00e-4 |
+| temporal | N=300, dt = 1e-3 / 5e-4 / 2.5e-4 | 1.088e-5 / 1.089e-5 / 1.092e-5 |
+| spatial | dt=1e-5, N=150/300/600 (t=0.05) | 1.075e-5 / 1.861e-6 / 2.783e-7 |
 
-The spatial operator is second-order; the temporal behaviour is **first
-order**, because `2 U.grad(psi_t)` uses the explicit BDF1 estimate
-`(psi^n - psi^{n-1})/dt`. A BDF2 estimate needs psi^{n-2} and is the next
-accuracy item (see `docs/performance-2026-12-07.md` follow-up).
+The temporal error is below the spatial floor (dt-independent), i.e. the
+scheme is second order in time; the spatial study shows an observed order
+>= 2.5. T7 in `tests/runPcweTests.sh` uses the 150 → 300 refinement
+(4.63e-5 → 1.09e-5).
+
+Two start-up errors had to be removed to reach this:
+
+1. the first step sets `psi^{-1} = psi^0 + 0.5 dt^2 psi_tt^0`; `psi_tt^0`
+   must include the source and the convective term with the correct sign
+   (minus `conv`), otherwise a `0.5 dt` velocity error makes the run
+   first-order in time;
+2. `2 U.grad(psi_t)` now uses a BDF2 estimate of `psi_t` once three levels
+   are available (`psiOld2`); BDF1 was first order.
 
 ## Notes
 

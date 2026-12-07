@@ -243,6 +243,7 @@ void pcweSolver::initialise()
 
     psia.oldTime() == psia;
     psia.oldTime().oldTime() == psia;
+    psiOld2 == psia;
 }
 
 
@@ -294,6 +295,19 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
         ),
         mesh,
         dimensionedScalar("pa", dimPressure, Zero)
+    ),
+    psiOld2
+    (
+        IOobject
+        (
+            "psiOld2",
+            runTime.timeName(),
+            mesh,
+            IOobject::NO_READ,
+            IOobject::NO_WRITE,
+            false
+        ),
+        psia
     ),
     source
     (
@@ -621,8 +635,45 @@ void pcweSolver::advance()
         volScalarField& psi0 = psia.oldTime();
         volScalarField& psim1 = psia.oldTime().oldTime();
 
+        // Consistent start for zero initial velocity:
+        //   psi^{-1} = psi^0 + 0.5 dt^2 psi_tt^0,
+        //   psi_tt^0 = c0^2 laplacian(psi^0) + S^0 (+ convection)
+        // Omitting the source here leaves a 0.5*dt*S velocity error, which
+        // makes the whole scheme first-order in time for source-driven runs.
         psim1 ==
-            psi0 + 0.5*sqr(runTime.deltaT())*sqr(c0)*fvc::laplacian(psi0);
+            psi0
+          + 0.5*sqr(runTime.deltaT())
+           *(sqr(c0)*fvc::laplacian(psi0) + source);
+
+        // The convective part of psi_tt^0, assuming zero initial velocity
+        // (psi_t(0) = 0). Omitting it also leaves an O(dt) start-up error
+        // when the mean flow is non-uniform.
+        if (UbarPtr.valid())
+        {
+            const volScalarField gradPsi0
+            (
+                "gradPsi0",
+                Ubar & fvc::grad(psi0)
+            );
+            const volTensorField gradU0("gradU0", fvc::grad(Ubar));
+            const volVectorField UgradU0("UgradU0", Ubar & gradU0);
+
+            volScalarField conv0
+            (
+                "conv0",
+                (UgradU0 & fvc::grad(psi0))
+              + (Ubar & fvc::grad(gradPsi0))
+            );
+
+            if (flowFormulation == "withDivergence")
+            {
+                conv0 += fvc::div(Ubar)*gradPsi0;
+            }
+
+            // psi_tt = c0^2 laplacian(psi) + S - conv  (the assembler
+            // subtracts conv from the source), hence the minus sign.
+            psim1 -= 0.5*sqr(runTime.deltaT())*conv0;
+        }
     }
 
     if (usePML)
@@ -699,11 +750,22 @@ void pcweSolver::advance()
             const volScalarField& psiN = psia.oldTime();
             const volScalarField& psiNm1 = psia.oldTime().oldTime();
 
-            const volScalarField dpsidt
+            volScalarField dpsidt
             (
                 "dpsidt",
                 (psiN - psiNm1)/runTime.deltaT()
             );
+
+            // BDF2 estimate of psi_t at the old time level: the leapfrog
+            // evaluates the operator at t^n, so psi_t must be evaluated
+            // there. BDF1 is only first order; BDF2 is used once t^{n-2}
+            // is available (timeIndex >= 3).
+            if (runTime.timeIndex() >= 3)
+            {
+                dpsidt =
+                    (3.0*psiN - 4.0*psiNm1 + psiOld2)
+                   /(2.0*runTime.deltaT());
+            }
 
             const volScalarField gradPsi("gradPsi", Ubar & fvc::grad(psia));
 
@@ -751,6 +813,14 @@ void pcweSolver::advance()
         }
 
         psiaEqn.solve();
+
+        // Roll the third time level: after this solve psia holds t^n,
+        // psia.oldTime() holds t^{n-1} and psia.oldTime().oldTime() holds
+        // t^{n-2} - exactly the third level needed by the next BDF2 step.
+        if (UbarPtr.valid())
+        {
+            psiOld2 == psia.oldTime().oldTime();
+        }
     }
 }
 
