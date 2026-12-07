@@ -57,3 +57,10 @@ broadband-reflection root-cause analysis.
 
 Next (M2): CFD->CAA source mapping (`pcweMapSources`), time
 interpolation and the cylinder benchmark (CYLinCF-01 / FLOW-01).
+
+## Performance
+
+Production-run profiling (2026-12-07, 48 ranks, 9 M cells): per-phase step
+cost, hardware utilisation and the prioritised optimisation plan are in
+[docs/performance-2026-12-07.md](docs/performance-2026-12-07.md); the
+read-only probes live in [tools/hwprobe](tools/hwprobe).
