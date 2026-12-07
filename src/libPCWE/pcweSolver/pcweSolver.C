@@ -317,7 +317,13 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
             runTime.timeName(),
             mesh,
             IOobject::NO_READ,
-            IOobject::NO_WRITE
+            pcweProperties.subOrEmptyDict("source").getOrDefault<bool>
+            (
+                "writeSource",
+                false
+            )
+          ? IOobject::AUTO_WRITE
+          : IOobject::NO_WRITE
         ),
         mesh,
         dimensionedScalar("sourceTerm", dimArea/pow3(dimTime), Zero)
@@ -345,6 +351,30 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     sourceSigma(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("sigma", 0)),
     sourceDuration(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("duration", 1e12)),
     sourceRamp(pcweProperties.subOrEmptyDict("source").getOrDefault<scalar>("rampTime", -1)),
+    sourceSeparation
+    (
+        pcweProperties.subOrEmptyDict("source").getOrDefault<vector>
+        (
+            "separation",
+            vector(0.01, 0, 0)
+        )
+    ),
+    sourceSeparation2
+    (
+        pcweProperties.subOrEmptyDict("source").getOrDefault<vector>
+        (
+            "separation2",
+            vector(0, 0.01, 0)
+        )
+    ),
+    sourceWrite
+    (
+        pcweProperties.subOrEmptyDict("source").getOrDefault<bool>
+        (
+            "writeSource",
+            false
+        )
+    ),
     UbarPtr(readUbar(mesh, runTime)),
     UbarZero
     (
@@ -566,6 +596,72 @@ void pcweSolver::updateSource()
                *Foam::sin(2*constant::mathematical::pi*f*t)
                *Foam::exp(-0.5*r2/(sourceSigma*sourceSigma))
               : 0;
+        }
+
+        source.correctBoundaryConditions();
+    }
+    else if (sourceType == "dipole" || sourceType == "quadrupole")
+    {
+        const vectorField& Cc = mesh.C().field();
+        scalarField& s = source.primitiveFieldRef();
+
+        const scalar t = runTime.value();
+        const scalar omega = 2.0*constant::mathematical::pi*sourceFrequency;
+
+        scalar rampTime = sourceRamp;
+        if (rampTime < 0)
+        {
+            rampTime = (sourceFrequency > 0) ? 2.0/sourceFrequency : 0;
+        }
+        const scalar ramp = (t < rampTime) ? sqr(t/rampTime) : 1.0;
+
+        const scalar signal = sourceAmplitude*ramp*Foam::sin(omega*t);
+
+        const vector d1(0.5*sourceSeparation);
+        const vector d2(0.5*sourceSeparation2);
+        const scalar sig2 = sqr(sourceSigma);
+
+        auto gaussian = [&](const vector& x, const vector& x0)
+        {
+            return Foam::exp(-0.5*magSqr(x - x0)/sig2);
+        };
+
+        forAll(Cc, celli)
+        {
+            const vector& x = Cc[celli];
+
+            scalar shape = 0;
+
+            if (sourceType == "dipole")
+            {
+                shape =
+                    gaussian(x, sourceOrigin + d1)
+                  - gaussian(x, sourceOrigin - d1);
+            }
+            else
+            {
+                shape =
+                    gaussian(x, sourceOrigin + d1 + d2)
+                  - gaussian(x, sourceOrigin + d1 - d2)
+                  - gaussian(x, sourceOrigin - d1 + d2)
+                  + gaussian(x, sourceOrigin - d1 - d2);
+            }
+
+            s[celli] = signal*shape;
+        }
+
+        if (runTime.timeIndex() <= 1)
+        {
+            const scalarField& V = mesh.V().field();
+            scalar sourceIntegral = 0;
+            forAll(s, celli)
+            {
+                sourceIntegral += V[celli]*s[celli];
+            }
+            reduce(sourceIntegral, sumOp<scalar>());
+
+            Info<< "pcweSolver: " << sourceType
+                << " source, volume integral = " << sourceIntegral << nl;
         }
 
         source.correctBoundaryConditions();

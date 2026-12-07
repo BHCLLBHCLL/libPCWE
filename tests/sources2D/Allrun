@@ -1,0 +1,8 @@
+#!/bin/bash
+set -e
+CASE="${0%/*}"; cd "$CASE"
+export PATH="${ROOT:-../../}platforms/bin:${PATH}"
+export LD_LIBRARY_PATH="${ROOT:-../../}platforms/lib:${LD_LIBRARY_PATH:-}"
+blockMesh > log.blockMesh 2>&1
+pcweFoam > log.pcweFoam 2>&1
+python3 check.py 0.002/sourceTerm

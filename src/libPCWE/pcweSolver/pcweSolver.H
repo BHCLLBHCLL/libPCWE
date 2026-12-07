@@ -114,6 +114,9 @@ class pcweSolver
         scalar sourceSigma;
         scalar sourceDuration;
         scalar sourceRamp;
+        vector sourceSeparation;
+        vector sourceSeparation2;
+        bool sourceWrite;
         autoPtr<pcweTimeInterpolation> sourceInterp;
 
         //- Mean flow for the convective correction

@@ -1,0 +1,18 @@
+FoamFile { version 2.0; format ascii; class dictionary; object pcweProperties; }
+c0              1;
+rho0            1;
+maxAcousticCo   0.4;
+initialisation { type none; }
+source
+{
+    type            dipole;
+    amplitude       1;
+    frequency       25;
+    rampTime        0;
+    origin          (0.5 0.5 0.005);
+    sigma           0.05;
+    separation      (0.1 0 0);
+    separation2     (0 0.1 0);
+    writeSource     true;
+}
+monitorInterval 1000000;

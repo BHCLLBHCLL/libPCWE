@@ -313,6 +313,36 @@ else
     fail "withDivergence mismatch (standard ${E150}, div ${D150})"
 fi
 
+# --- T8 dipole / quadrupole source construction ----------------------------
+say "T8  dipole / quadrupole sources"
+SRC="$ROOT/tests/sources2D"
+
+run_src()   # $1=dir $2=type -> check output
+{
+    local d="$1" typ="$2"
+    cp -r "$SRC" "$d"
+    rm -rf "$d"/0.00* "$d"/log.*
+    sed -i "s/^    type .*/    type            $typ;/" "$d/constant/pcweProperties"
+    ( cd "$d" && blockMesh > log.blockMesh 2>&1 && pcweFoam > log.pcweFoam 2>&1 )
+    ( cd "$d" && python3 check.py 0.002/sourceTerm "$typ" )
+}
+
+OUT=$(run_src "$W/src_dipole" dipole) || true
+say "    $OUT"
+if echo "$OUT" | grep -q PASS; then
+    pass "dipole source moments (m0=0, m1x!=0, odd mirror)"
+else
+    fail "dipole source moments"
+fi
+
+OUT=$(run_src "$W/src_quad" quadrupole) || true
+say "    $OUT"
+if echo "$OUT" | grep -q PASS; then
+    pass "quadrupole source moments (m0=m1=0, odd mirror)"
+else
+    fail "quadrupole source moments"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
