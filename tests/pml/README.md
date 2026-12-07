@@ -55,6 +55,15 @@ production 3D layer use L >= 0.5 lambda_min and pick sigmaMax for the target
 band (e.g. 20000 for L = 0.15 m around 2 kHz, 4000 for 500 Hz).  The 0.9 m
 layer reported in PCWE_DEV D2 keeps R < 1 % from 500 Hz to 20 kHz.
 
+## One-sided layers
+
+`pml { side low|high|both; }` restricts the layer to one side of each
+direction (default `both`).  This is useful for impedance/anechoic test
+setups and for open domains with a wall on one side.  Smoke test with
+`side low`, L = 0.15 m, sigmaMax = 4000: the solver reports
+`max sigma = (3973, 0, 0)` and 150 layer cells, i.e. only the low side is
+absorbing.
+
 ## Quick check
 
 ```sh

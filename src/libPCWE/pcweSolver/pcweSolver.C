@@ -139,6 +139,7 @@ void pcweSolver::initialisePML()
     const scalar pmlL(pmlDict.get<scalar>("thickness"));
     const scalar pmlSmax(pmlDict.get<scalar>("sigmaMax"));
     const word pmlProfile(pmlDict.getOrDefault<word>("profile", "quadratic"));
+    const word pmlSide(pmlDict.getOrDefault<word>("side", "both"));
 
     const label nExp
     (
@@ -146,7 +147,7 @@ void pcweSolver::initialisePML()
     );
 
     Info<< "PML: thickness " << pmlL << " m, sigmaMax " << pmlSmax
-        << " 1/s, profile " << pmlProfile << endl;
+        << " 1/s, profile " << pmlProfile << ", side " << pmlSide << endl;
 
     auto makeComponent = [&](const word& name)
     {
@@ -189,14 +190,30 @@ void pcweSolver::initialisePML()
         const scalar lo(bb.min()[cmpt]);
         const scalar hi(bb.max()[cmpt]);
 
-        if ((hi - lo) > 2.0*pmlL)
+        const bool twoSided(pmlSide == "both");
+        const scalar minWidth(twoSided ? 2.0*pmlL : pmlL);
+
+        if ((hi - lo) > minWidth)
         {
             const vectorField& Cc = mesh.C();
             scalarField& s = sPtr().primitiveFieldRef();
 
             forAll(Cc, i)
             {
-                const scalar d = min(Cc[i][cmpt] - lo, hi - Cc[i][cmpt]);
+                scalar d = 0;
+
+                if (pmlSide == "low")
+                {
+                    d = Cc[i][cmpt] - lo;
+                }
+                else if (pmlSide == "high")
+                {
+                    d = hi - Cc[i][cmpt];
+                }
+                else
+                {
+                    d = min(Cc[i][cmpt] - lo, hi - Cc[i][cmpt]);
+                }
 
                 if (d < pmlL)
                 {
