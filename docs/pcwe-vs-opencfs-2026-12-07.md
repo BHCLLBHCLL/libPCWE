@@ -1,5 +1,7 @@
 # libPCWE 与 openCFS 2026S 的 PCWE 实现对比：场景覆盖度与精度提升方向
 
+> **2026-12-08 状态更新**：两个代码库的当前状态与能力对照见 [pcwe-vs-opencfs-status-2026-12-08.md](pcwe-vs-opencfs-status-2026-12-08.md)。
+
 > 对比对象：`/home/ubuntu/programs/cfs-2026S`（openCFS 2026S，FE 多物理场）
 > 本方：`/home/ubuntu/programs/libPCWE`（OpenFOAM-v2412，FV，`pimplePcweFoam` 在线耦合）
 > 日期：2026-12-07
