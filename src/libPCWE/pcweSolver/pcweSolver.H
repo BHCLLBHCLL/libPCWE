@@ -143,6 +143,9 @@ class pcweSolver
 
         //- Split-field PML
         bool usePML;
+
+        //- PML formulation: "splitField" (true PML) or "damping" (legacy)
+        word pmlFormulation;
         autoPtr<volScalarField> psiaXPsl;
         autoPtr<volScalarField> psiaYPsl;
         autoPtr<volScalarField> psiaZPsl;

@@ -25,3 +25,41 @@ python3 pmlReflection.py
 ```
 
 Results are written to stdout; the case is created in /tmp/pml_rf2.
+
+## Split-field formulation (2026-12-08)
+
+The solver now implements the classical split-field PML
+
+    d2psi_x/dt2 + 2 sigma_x dpsi_x/dt + sigma_x^2 psi_x = c0^2 d2psi/dx2
+    psi = psi_x + psi_y + psi_z
+
+instead of the legacy first-order damping layer (`psi_x_tt = ... - sigma_x
+dpsi_x/dt`), which dropped the factor 2 and the sigma^2 term.  The
+formulation is selected by
+
+    pml { formulation splitField; }   // default; "damping" restores the old form
+
+Thin-layer comparison (L = 0.15 m = 150 cells, dx = 1 mm, c0 = 343 m/s,
+quadratic profile):
+
+| f (Hz) | legacy `damping` (sigmaMax 4000) | `splitField` (4000) | `splitField` (20000) |
+|---:|---:|---:|---:|
+| 500  | 37.3 % | **5.5 %** | 65 % |
+| 2000 | 55.9 % | 29.6 % | **3.2 %** |
+| 8000 | 55.0 % | 30.9 % | - |
+
+The optimum sigmaMax depends on the frequency band and on L/lambda: a thin
+layer (0.15 m is 0.22 lambda at 500 Hz) cannot absorb the lowest frequencies
+whatever sigma is, while higher frequencies need a larger sigmaMax.  For a
+production 3D layer use L >= 0.5 lambda_min and pick sigmaMax for the target
+band (e.g. 20000 for L = 0.15 m around 2 kHz, 4000 for 500 Hz).  The 0.9 m
+layer reported in PCWE_DEV D2 keeps R < 1 % from 500 Hz to 20 kHz.
+
+## Quick check
+
+```sh
+./runPmlTest.sh 2000 0.15 20000 0.05
+```
+
+runs one case and exits non-zero if R exceeds the threshold (this takes about
+a minute, so it is not part of `tests/runPcweTests.sh`).

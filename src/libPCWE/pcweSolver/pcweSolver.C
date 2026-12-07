@@ -421,7 +421,15 @@ pcweSolver::pcweSolver(fvMesh& mesh, const Time& runTime)
     mmsOmega(0),
     mmsU0(0),
     mmsU1(0),
-    usePML(false)
+    usePML(false),
+    pmlFormulation
+    (
+        pcweProperties.subOrEmptyDict("pml").getOrDefault<word>
+        (
+            "formulation",
+            "splitField"
+        )
+    )
 {
     // Manufactured-solution verification (MMS) configuration. The source and
     // the exact solution share the parameters, so the test cannot drift.
@@ -800,7 +808,6 @@ void pcweSolver::advance()
             "psiaXNew",
             2.0*X - Xold
           + dt2S*sqr(c0)*lapX
-          - sigmaX*dtS*(X - Xold)
           + dt2S*source
         );
 
@@ -809,7 +816,6 @@ void pcweSolver::advance()
             "psiaYNew",
             2.0*Y - Yold
           + dt2S*sqr(c0)*lapY
-          - sigmaY*dtS*(Y - Yold)
         );
 
         volScalarField Znew
@@ -817,8 +823,26 @@ void pcweSolver::advance()
             "psiaZNew",
             2.0*Z - Zold
           + dt2S*sqr(c0)*lapZ
-          - sigmaZ*dtS*(Z - Zold)
         );
+
+        if (pmlFormulation == "splitField")
+        {
+            // Classical split-field PML (Berenger):
+            //   d2psi_x/dt2 + 2 sigma_x dpsi_x/dt + sigma_x^2 psi_x
+            //       = c0^2 d2psi/dx2
+            // The legacy formulation dropped the factor 2 and the sigma^2
+            // term, which makes the layer a damping sponge that reflects
+            // when it is thin.
+            Xnew -= 2.0*sigmaX*dtS*(X - Xold) + dt2S*sqr(sigmaX)*X;
+            Ynew -= 2.0*sigmaY*dtS*(Y - Yold) + dt2S*sqr(sigmaY)*Y;
+            Znew -= 2.0*sigmaZ*dtS*(Z - Zold) + dt2S*sqr(sigmaZ)*Z;
+        }
+        else
+        {
+            Xnew -= sigmaX*dtS*(X - Xold);
+            Ynew -= sigmaY*dtS*(Y - Yold);
+            Znew -= sigmaZ*dtS*(Z - Zold);
+        }
 
         Xold == X;
         Yold == Y;
