@@ -131,6 +131,15 @@ class pcweSolver
         label sourceFilterPasses;
         autoPtr<pcweTimeInterpolation> sourceInterp;
 
+        //- Optional Lighthill tensor (source::type lighthill)
+        autoPtr<volSymmTensorField> lighthillT;
+
+        //- Running time integral of the Lighthill pressure source
+        autoPtr<volScalarField> lighthillS;
+
+        //- Previous pressure source (trapezoidal integration)
+        autoPtr<volScalarField> lighthillQOld;
+
         //- Mean flow for the convective correction
         autoPtr<volVectorField> UbarPtr;
         volVectorField UbarZero;

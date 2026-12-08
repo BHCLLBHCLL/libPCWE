@@ -177,3 +177,16 @@ PCWE 势方程：
 后者是势方程源（1/s）。正确的势源是 `S_psi = (1/rho0) ∫ q dt`（静止）或辅助输运方程的解（运动），
 频域为 `-i q/(ω rho0)`。按 Phase B–E 实施即可在 libPCWE 中正确接入 Lighthill 张量源，
 且不会与现有不可压压力源重复计数。
+
+## 11. 实施状态（2026-12-09）
+
+- **Phase B（时域，静止介质）已实现**：新增 source::type lighthill；读取 T
+  （volSymmTensorField）；q = div(div(T))；梯形积分 S = c0^2/rho0 * integral(q) dt
+  作为源。测试 T22（tests/lighthillPulse）：内部单元相对 L2 误差 **3.7e-5**。
+- **边界注意**：div(div(T)) 在边界单元受 T 的边界条件影响（零梯度边界会产生
+  边界层二阶导），测试只在内部单元比较；建议让 T 在边界满足与 BC 一致的导数条件
+  （如 cos 型分布）。
+- **Phase D（频域）尚未通过验证**：已实现虚源 -i q/(omega rho0) 的原型，但刚性
+  腔体算例幅值约为解析值的 0.47 倍，原因待查（疑似中间场边界值/离散双散度的边界
+  处理），代码未提交。
+- Phase C（运动介质辅助输运方程）与 Phase E（耦合）待实施。

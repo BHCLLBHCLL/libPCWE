@@ -72,7 +72,7 @@ openCFS 侧结论来自 `source/PDE/AcousticPDE.cc`（约 211 KB）与 `Testsuit
 | 声学子循环 | ✅ T20 | 未见 | openCFS 以谐波/瞬态为主 |
 | Nitsche/mortar 守恒界面 | **部分**：体积源局部守恒投影（T10）；面耦合 ✗ | ✅ NitscheABInt/Coupling（非协调声学子域面） | libPCWE 为单一贴体声学网格，无面界面；见 §4.1 |
 | 高阶/色散 | ✗ | ✅ 谱元/SFEM | libPCWE 为二阶 FV |
-| Lighthill 张量源 | ✗（推导完成，待实施） | ✅ | 见 lighthill-source-derivation-2026-12-08.md |
+| Lighthill 张量源 | **部分**：时域已实现（T22）；频域待实现 | ✅ | 见 lighthill-source-derivation-2026-12-08.md §11 |
 | 2.5D/轴对称 | ✅ m=0 | ✅（`AcousticHarmonic25D` 等） | libPCWE 暂只支持刚壁 |
 | 旋转域 | 依赖流动求解器 | ✅ | — |
 | 重启 | ✅ T12 | ✅ | — |

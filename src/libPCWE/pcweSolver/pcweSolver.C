@@ -985,6 +985,74 @@ void pcweSolver::updateSource()
 
         source.correctBoundaryConditions();
     }
+    else if (sourceType == "lighthill")
+    {
+        if (!lighthillT.valid())
+        {
+            lighthillT.reset
+            (
+                new volSymmTensorField
+                (
+                    IOobject
+                    (
+                        "T", runTime.timeName(), mesh,
+                        IOobject::MUST_READ, IOobject::NO_WRITE
+                    ),
+                    mesh
+                )
+            );
+        }
+
+        // Pressure-equation source: q = d^2 T_ij / dx_i dx_j  [Pa/m^2]
+        const volScalarField q(fvc::div(fvc::div(lighthillT())));
+
+        if (!lighthillS.valid())
+        {
+            lighthillS.reset
+            (
+                new volScalarField
+                (
+                    IOobject
+                    (
+                        "lighthillS", runTime.timeName(), mesh,
+                        IOobject::NO_READ, IOobject::NO_WRITE, false
+                    ),
+                    mesh,
+                    dimensionedScalar
+                    (
+                        "lighthillS", dimArea/pow3(dimTime), Zero
+                    )
+                )
+            );
+
+            lighthillQOld.reset(new volScalarField("lighthillQOld", q));
+        }
+
+        // The solver's RHS is c0^2 S_psi with
+        //   S_psi = (1/rho0) integral(q) dt
+        // (trapezoidal in time), so source = c0^2/rho0 * integral(q) dt.
+        const scalar dt(runTime.deltaTValue());
+
+        const dimensionedScalar fac
+        (
+            "fac",
+            sqr(dimVelocity)*dimTime/dimDensity,
+            sqr(c0.value())*dt/(2.0*rho0.value())
+        );
+
+        lighthillS() += fac*(q + lighthillQOld());
+        lighthillQOld() = q;
+
+        if (sourceWrite && runTime.timeIndex() <= 3)
+        {
+            Info<< "lighthill: dt=" << dt << " qmax=" << gMax(mag(q.primitiveField()))
+                << " Smax=" << gMax(mag(lighthillS().primitiveField())) << endl;
+        }
+
+        source = lighthillS();
+
+        source.correctBoundaryConditions();
+    }
     else if (sourceType == "manufactured1D")
     {
         const vectorField& Cc = mesh.C().field();

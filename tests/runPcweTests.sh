@@ -501,6 +501,14 @@ else
     fail "input validation"
 fi
 
+# --- T22 Lighthill tensor source (time domain) -----------------------------
+say "T22 Lighthill tensor source (time-domain conversion)"
+if python3 "$ROOT/tests/lighthillPulse/checkLighthillConversion.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "source equals c0^2/rho0 * integral(div(div(T))) dt"
+else
+    fail "Lighthill time-domain source"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then
