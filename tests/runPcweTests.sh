@@ -387,8 +387,10 @@ ms = re.findall(r'scaled acoustic = ([0-9.eE+-]+)', s)
 if not m or not ms:
     sys.exit(1)
 f = float(m[-1][0])
+sc = float(m[-1][2])
 sa = float(ms[-1])
-sys.exit(0 if abs(sa - f) <= 1e-10*abs(f) else 1)
+ok = abs(sc - 1.0) <= 1e-6 and abs(sa - f) <= 1e-10*abs(f)
+sys.exit(0 if ok else 1)
 PY
 then
     pass "source integral preserved after mapping"

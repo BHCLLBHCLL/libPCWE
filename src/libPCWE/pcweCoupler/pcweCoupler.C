@@ -54,8 +54,10 @@ void Foam::pcweCoupler::initialise()
             mesh_,
             acMeshPtr_(),
             meshToMesh::interpolationMethod::imCellVolumeWeight,
+            HashTable<word>(),
+            wordList(),
             meshToMesh::procMapMethod::pmAABB,
-            false   // interpAllPatches: cell values only
+            false   // normalise=false: raw overlap volumes
         )
     );
 
@@ -206,8 +208,10 @@ bool Foam::pcweCoupler::execute()
                 mesh_,
                 acMeshPtr_(),
                 meshToMesh::interpolationMethod::imCellVolumeWeight,
+                HashTable<word>(),
+                wordList(),
                 meshToMesh::procMapMethod::pmAABB,
-                false   // interpAllPatches: cell values only
+                false   // normalise=false: raw overlap volumes
             )
         );
     }
@@ -218,6 +222,24 @@ bool Foam::pcweCoupler::execute()
     }
 
     volScalarField Sac(mapper_->mapSrcToTgt(S)());
+
+    // Locally conservative projection: the unnormalised mapping returns
+    //   sum_i V_iT S_i  (overlap volume times source);
+    // dividing by the target cell volume gives
+    //   S_T = (1/V_T) sum_i V_iT S_i,
+    // so that V_T S_T equals the source integral over the target cell and
+    // the total source strength is preserved cell by cell.
+    {
+        const scalarField& Vt = acMeshPtr_().V();
+        scalarField& si = Sac.primitiveFieldRef();
+
+        forAll(si, i)
+        {
+            si[i] /= Vt[i];
+        }
+
+        Sac.correctBoundaryConditions();
+    }
 
     if (runTime_.timeIndex() <= 3)
     {

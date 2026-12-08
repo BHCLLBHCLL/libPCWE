@@ -70,13 +70,34 @@ openCFS 侧结论来自 `source/PDE/AcousticPDE.cc`（约 211 KB）与 `Testsuit
 | 变密度/温度分层 | ✅ 守恒 + 调和平均（T15） | ✅ | libPCWE 不支持变密度 + PML 组合 |
 | 谐波频域 | ✅ 三边界 + 2.5D（T14/T16/T18/T19） | ✅ 完整（PML/阻抗/旋转） | libPCWE 稠密求解 ≤2e4 单元 |
 | 声学子循环 | ✅ T20 | 未见 | openCFS 以谐波/瞬态为主 |
-| Nitsche/mortar 守恒界面 | ✗ | ✅ NitscheABInt/Coupling | libPCWE 侧位于流动求解器 AMI |
+| Nitsche/mortar 守恒界面 | **部分**：体积源局部守恒投影（T10）；面耦合 ✗ | ✅ NitscheABInt/Coupling（非协调声学子域面） | libPCWE 为单一贴体声学网格，无面界面；见 §4.1 |
 | 高阶/色散 | ✗ | ✅ 谱元/SFEM | libPCWE 为二阶 FV |
 | Lighthill 张量源 | ✗ | ✅ | 需 PCWE 势形式推导（§5.1 记录量纲结论） |
 | 2.5D/轴对称 | ✅ m=0 | ✅（`AcousticHarmonic25D` 等） | libPCWE 暂只支持刚壁 |
 | 旋转域 | 依赖流动求解器 | ✅ | — |
 | 重启 | ✅ T12 | ✅ | — |
 | 回归/算例规模 | T1–T21 + 6 慢测 | 64 + 1 声学算例 | — |
+
+## 4.1 关于 Nitsche/mortar 与流场-声场映射
+
+openCFS 的 Nitsche（NitscheABInt/NitscheCoupling）用于**非协调声学子域之间
+（或声学-结构）的面耦合**：在非匹配界面上用 Nitsche 惩罚弱施加势函数与法向通量的
+连续性。
+
+libPCWE 中相对应的"流场→声场映射"是**体积源投影**（pcweCoupler）：
+
+- 旧实现：meshToMesh 的归一化体积加权平均（每个目标单元内权重和为 1），当目标
+  单元只被源区部分覆盖时会**过积分**（coupledCavity 实测声学积分 = 2× 流动积分，
+  需全局缩放修正）；
+- 新实现（2026-12-08）：使用 meshToMesh 的**原始重叠体积**并除以**目标单元体积**：
+
+    S_T = (1/V_T) * sum_i V_iT S_i
+
+  从而每个目标单元满足 V_T S_T = ∫_{T∩source} S dV（**局部守恒**）；T10 实测
+  scale = 1、flow = acoustic = 0.104012，不再需要全局校正。
+
+真正的 Nitsche/mortar **面**耦合在 libPCWE 中暂不需要：声学域是单一贴体网格；
+若将来把声学域拆分为非协调子域（或与流动域在面上非匹配），再补面 Nitsche。
 
 ## 5. 差距与后续方向
 
