@@ -196,6 +196,11 @@ div(div(T)) 的量纲是 Pa/m^2（[1 -3 -2]），而 PCWE 势方程右端源是 
 推导（含 rho0、c0 的换算与源区裁剪的面通量修正），不能简单把双散度塞进源项。
 本轮试做版本因量纲不一致被回退（曾触发 dimensionSet 断言）。
 
+**该推导已完成（2026-12-08）**：双散度是压力方程源（Pa/m²），势方程为
+S_psi = (1/rho0) ∫ q dt（时域）或 -i q/(ω rho0)（频域）；运动介质下等价于辅助
+标量输运方程。完整推导、量纲核对与分阶段实施计划见
+[lighthill-source-derivation-2026-12-08.md](lighthill-source-derivation-2026-12-08.md)。
+
 ### 4.5 旋转域
 
 openCFS 用 NCI+rotation；libPCWE 用 ALE+AMI。后者在 OpenFOAM 里更成熟，
@@ -297,7 +302,7 @@ libPCWE 目前只有 pulse1D/2D + 风扇算例。
 | P1 谐波频域 | **已实现（三种边界）** | `pcweHarmonicFoam`：Dirichlet（GAMG，T14 0.00%）、刚壁（矩阵自由复数 BiCGStab，T16 0.00%）、**有限阻抗**（Robin；稠密复数 LU/LAPACK，≤2e4 单元，T18：匹配端 |pa|=8.779e-4 vs 理论 8.813e-4，−0.39%）。早期失败路径（实虚固定点发散、BiCGStab 停滞、GMRES 正规方程 FPE）已记录 |
 | P1 阻抗/声衬 | **已实现** | `pcweImpedance`（mixed 特征形式，w=Z/ρ₀）；阻抗管 R=9.4e-4（匹配，500 Hz）/3.8e-3（2 kHz）、0.3333/0.3334（Z=2Z₀）；变密度界面 R=0.3341（理论 1/3，T15） |
 | P1 变密度/温度分层 | **部分实现** | 变声速（光滑）行程时间误差 −0.05%；广义 PCWE（ρ(x)，守恒形式 + 面系数调和平均）密度界面 R=0.3341（0.2%，T15）；**与 PML 不兼容**（明确报错），温度场映射待接 |
-| P1 源模型 | **部分** | 单极/偶极/四极 + 源区低通 + 守恒映射；Lighthill/体源密度未实现 |
+| P1 源模型 | **部分** | 单极/偶极/四极/场源 + 源区低通 + 局部守恒映射；Lighthill 推导完成（专文）、待实施 |
 | P2 高阶/色散 | **未实现** | — |
 | P2 声学子循环 | **已实现** | `pcweInSitu { subCycles N; protectFields (U p phi); }`：流动场 checkOut/checkIn 保护 + 声学历史 setHistory + Time::subCycle/endSubCycle；coupledCavity N=1/2/4/8：流动 p **逐位不变**，声学 d(1,2)=2.6e-6 > d(2,4)=1.3e-7 > d(4,8)=6.8e-8（T20） |
 | P2 2.5D/轴对称 | **部分实现** | 轴对称（m=0）频域算子：r 加权 FV 拉普拉斯；手工 Bessel 解 ψ=J0(kr r)cos(kz z) 验证，相对 L2 **3.5e-4**（T19）。仅 m=0、该模式暂只支持刚壁 |

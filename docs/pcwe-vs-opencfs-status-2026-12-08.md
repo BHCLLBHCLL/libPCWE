@@ -72,7 +72,7 @@ openCFS 侧结论来自 `source/PDE/AcousticPDE.cc`（约 211 KB）与 `Testsuit
 | 声学子循环 | ✅ T20 | 未见 | openCFS 以谐波/瞬态为主 |
 | Nitsche/mortar 守恒界面 | **部分**：体积源局部守恒投影（T10）；面耦合 ✗ | ✅ NitscheABInt/Coupling（非协调声学子域面） | libPCWE 为单一贴体声学网格，无面界面；见 §4.1 |
 | 高阶/色散 | ✗ | ✅ 谱元/SFEM | libPCWE 为二阶 FV |
-| Lighthill 张量源 | ✗ | ✅ | 需 PCWE 势形式推导（§5.1 记录量纲结论） |
+| Lighthill 张量源 | ✗（推导完成，待实施） | ✅ | 见 lighthill-source-derivation-2026-12-08.md |
 | 2.5D/轴对称 | ✅ m=0 | ✅（`AcousticHarmonic25D` 等） | libPCWE 暂只支持刚壁 |
 | 旋转域 | 依赖流动求解器 | ✅ | — |
 | 重启 | ✅ T12 | ✅ | — |
@@ -104,9 +104,9 @@ libPCWE 中相对应的"流场→声场映射"是**体积源投影**（pcweCoupl
 libPCWE 已覆盖 openCFS 声学能力的主要部分；仍缺 4 项研究级能力（均已在 §5.1 记录失败路径）：
 
 1. **CFS-PML**：三种实现变体分别出现退出崩溃、量纲错误与段错误；
-2. **Nitsche/mortar 守恒界面**：位于流动求解器的 AMI 侧，libPCWE 内部不涉及；
+2. **Nitsche/mortar 守恒界面**：体积源局部守恒投影已实现（T10）；**面** Nitsche 未实现（libPCWE 为单一贴体声学网格、无面界面）；
 3. **高阶/色散优化**：未开始（openCFS 以谱元/SFEM 取胜）；
-4. **Lighthill 张量源**：双散度（Pa/m²）与 PCWE 源（m²/s³）量纲不一致，需专门推导。
+4. **Lighthill 张量源**：推导与计划已完成（[lighthill-source-derivation-2026-12-08.md](lighthill-source-derivation-2026-12-08.md)）；双散度是压力方程源（Pa/m²），势源为 (1/rho0)∫q dt 或 -i q/(ω rho0)，待按 Phase B-D 实施。
 
 另有 openCFS 具备而 libPCWE 未覆盖的工程能力：TDEF（时域阻抗）、曲线坐标 PML、
 混合/分裂 PDE 形式、旋转域声学等，可作为后续参考。
