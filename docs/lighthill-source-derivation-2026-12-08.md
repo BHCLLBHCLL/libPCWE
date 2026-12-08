@@ -180,13 +180,18 @@ PCWE 势方程：
 
 ## 11. 实施状态（2026-12-09）
 
-- **Phase B（时域，静止介质）已实现**：新增 source::type lighthill；读取 T
-  （volSymmTensorField）；q = div(div(T))；梯形积分 S = c0^2/rho0 * integral(q) dt
-  作为源。测试 T22（tests/lighthillPulse）：内部单元相对 L2 误差 **3.7e-5**。
-- **边界注意**：div(div(T)) 在边界单元受 T 的边界条件影响（零梯度边界会产生
-  边界层二阶导），测试只在内部单元比较；建议让 T 在边界满足与 BC 一致的导数条件
-  （如 cos 型分布）。
-- **Phase D（频域）尚未通过验证**：已实现虚源 -i q/(omega rho0) 的原型，但刚性
-  腔体算例幅值约为解析值的 0.47 倍，原因待查（疑似中间场边界值/离散双散度的边界
-  处理），代码未提交。
-- Phase C（运动介质辅助输运方程）与 Phase E（耦合）待实施。
+- **Phase B（时域，静止介质）已实现**：source::type lighthill；读取 T
+  （volSymmTensorField）；q = div(div(T))；辅助方程退化为时间积分。测试 T22
+  （tests/lighthillPulse）：内部单元相对 L2 误差 **3.7e-5**。
+- **Phase C（运动介质）已实现**：求解辅助输运方程
+  dS/dt + U.grad(S) = q/rho0（U 取自 Ubar；S 从 0/S 读取以控制入口/出口 BC；
+  无 0/S 时默认零梯度）。测试 T24（tests/lighthillAdvection）：均匀 U=1.5、
+  T_xx=cos(kx x) 下稳态 S = -(kx/U) sin(kx x)，内部相对 L2 误差 **8.3e-3**。
+- **Phase D（频域，静止）已实现**：复数路径（rigidWalls/impedance）加入虚源
+  b = +i q/(omega rho0)；测试 T23（tests/lighthillHarmonic）：刚性 2D 腔体
+  T_xx=cos(pi x)cos(pi y)，paMag max 3.78（解析 4），内部 L2 误差 **5.7%**
+  （N=40）/**2.7%**（N=80）。
+- **边界注意**：div(div(T)) 在边界单元受 T 的边界条件影响（一阶），导致整体
+  幅值偏低并随网格加密收敛；建议 T 在边界满足与 BC 一致的导数条件（如 cos 型
+  分布），或按内部单元比较、加密网格。频域测试的 6% 容差即由此而来。
+- Phase E（流动侧 T_ij 输出 + 局部守恒映射 + FWH/解析对比）待实施。

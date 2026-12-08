@@ -50,10 +50,20 @@ interpolationSchemes { default linear; }
 snGradSchemes { default corrected; }
 """)
     open(CASE + "/system/fvSolution", "w").write("""FoamFile { version 2.0; format ascii; class dictionary; object fvSolution; }
-solvers { "psia.*" { solver PCG; preconditioner DIC; tolerance 1e-13; relTol 0; } }
+solvers { "psia.*" { solver PCG; preconditioner DIC; tolerance 1e-13; relTol 0; } "S" { solver PBiCGStab; preconditioner DILU; tolerance 1e-12; relTol 0; } }
 """)
     open(CASE + "/0/psia", "w").write("""FoamFile { version 2.0; format ascii; class volScalarField; object psia; }
 dimensions      [0 2 -1 0 0 0 0];
+internalField   uniform 0;
+boundaryField
+{
+    left  { type zeroGradient; }
+    right { type zeroGradient; }
+    frontAndBack { type empty; }
+}
+""")
+    open(CASE + "/0/S", "w").write("""FoamFile { version 2.0; format ascii; class volScalarField; object S; }
+dimensions      [0 0 -1 0 0 0 0];
 internalField   uniform 0;
 boundaryField
 {

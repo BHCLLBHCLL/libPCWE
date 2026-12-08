@@ -137,8 +137,7 @@ class pcweSolver
         //- Running time integral of the Lighthill pressure source
         autoPtr<volScalarField> lighthillS;
 
-        //- Previous pressure source (trapezoidal integration)
-        autoPtr<volScalarField> lighthillQOld;
+
 
         //- Mean flow for the convective correction
         autoPtr<volVectorField> UbarPtr;

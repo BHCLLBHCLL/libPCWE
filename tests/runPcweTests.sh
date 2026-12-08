@@ -509,6 +509,22 @@ else
     fail "Lighthill time-domain source"
 fi
 
+# --- T23 Lighthill tensor source (frequency domain) ------------------------
+say "T23 Lighthill tensor source (frequency domain)"
+if python3 "$ROOT/tests/lighthillHarmonic/checkLighthillHarmonic.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "harmonic Lighthill source matches the analytic pressure"
+else
+    fail "Lighthill harmonic source"
+fi
+
+# --- T24 Lighthill source advection ----------------------------------------
+say "T24 Lighthill source advection (moving medium)"
+if python3 "$ROOT/tests/lighthillAdvection/checkLighthillAdvection.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "steady source profile matches -(kx/U) sin(kx x)"
+else
+    fail "Lighthill source advection"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

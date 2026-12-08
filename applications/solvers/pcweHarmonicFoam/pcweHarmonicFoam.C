@@ -81,9 +81,12 @@ int main(int argc, char *argv[])
     const scalar omega(2.0*constant::mathematical::pi*f);
 
     const dictionary sdict(props.subDict("source"));
-    const scalar amp(sdict.get<scalar>("amplitude"));
-    const vector origin(sdict.get<vector>("origin"));
-    const scalar sigma(sdict.get<scalar>("sigma"));
+    const word sourceType(sdict.getOrDefault<word>("type", "sinusoidalSphere"));
+    const bool lighthill(sourceType == "lighthill");
+
+    const scalar amp(lighthill ? 0 : sdict.get<scalar>("amplitude"));
+    const vector origin(lighthill ? vector::zero : sdict.get<vector>("origin"));
+    const scalar sigma(lighthill ? 1 : sdict.get<scalar>("sigma"));
 
     Info<< "pcweHarmonicFoam: f = " << f << " Hz, k = " << omega/c0 << endl;
 
@@ -123,6 +126,38 @@ int main(int argc, char *argv[])
         }
     }
     Sr.correctBoundaryConditions();
+
+    // Lighthill tensor source: q = div(div(T)); the potential source is
+    // imaginary, S_psi = -i q/(omega rho0) with psi ~ e^{i omega t}.
+    autoPtr<volSymmTensorField> lighthillT;
+    autoPtr<volScalarField> lighthillQ;
+
+    if (lighthill)
+    {
+        lighthillT.reset
+        (
+            new volSymmTensorField
+            (
+                IOobject
+                (
+                    "T", runTime.timeName(), mesh,
+                    IOobject::MUST_READ, IOobject::NO_WRITE
+                ),
+                mesh
+            )
+        );
+
+        lighthillQ.reset
+        (
+            new volScalarField
+            (
+                "lighthillQ", fvc::div(fvc::div(lighthillT()))
+            )
+        );
+
+        Info<< "lighthill: q max = " << gMax(mag(lighthillQ().primitiveField()))
+            << endl;
+    }
 
     const label nCells = mesh.nCells();
     const scalarField& V = mesh.V();
@@ -201,6 +236,11 @@ int main(int argc, char *argv[])
         for (label celli = 0; celli < nCells; ++celli)
         {
             b[celli] = cplx(-Sr[celli]/sqr(c0), 0.0);
+
+            if (lighthill)
+            {
+                b[celli] += cplx(0.0, (*lighthillQ)[celli]/(omega*rho0));
+            }
         }
 
         if (impedance)

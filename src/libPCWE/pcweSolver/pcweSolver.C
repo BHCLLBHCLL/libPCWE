@@ -1006,50 +1006,55 @@ void pcweSolver::updateSource()
         // Pressure-equation source: q = d^2 T_ij / dx_i dx_j  [Pa/m^2]
         const volScalarField q(fvc::div(fvc::div(lighthillT())));
 
+        // Source potential S satisfying the auxiliary transport equation
+        //   dS/dt + U.grad(S) = q/rho0
+        // (reduces to the time integral for U = 0).  The field is read from
+        // 0/S when present so that the user controls the inlet/outlet BCs.
         if (!lighthillS.valid())
         {
-            lighthillS.reset
+            IOobject sHdr
             (
-                new volScalarField
-                (
-                    IOobject
-                    (
-                        "lighthillS", runTime.timeName(), mesh,
-                        IOobject::NO_READ, IOobject::NO_WRITE, false
-                    ),
-                    mesh,
-                    dimensionedScalar
-                    (
-                        "lighthillS", dimArea/pow3(dimTime), Zero
-                    )
-                )
+                "S", runTime.timeName(), mesh,
+                IOobject::READ_IF_PRESENT, IOobject::NO_WRITE, false
             );
 
-            lighthillQOld.reset(new volScalarField("lighthillQOld", q));
+            if (sHdr.typeHeaderOk<volScalarField>(true))
+            {
+                lighthillS.reset(new volScalarField(sHdr, mesh));
+            }
+            else
+            {
+                lighthillS.reset
+                (
+                    new volScalarField
+                    (
+                        IOobject
+                        (
+                            "S", runTime.timeName(), mesh,
+                            IOobject::NO_READ, IOobject::NO_WRITE, false
+                        ),
+                        mesh,
+                        dimensionSet(0, 0, -1, 0, 0, 0, 0),
+                        "zeroGradient"
+                    )
+                );
+            }
         }
 
-        // The solver's RHS is c0^2 S_psi with
-        //   S_psi = (1/rho0) integral(q) dt
-        // (trapezoidal in time), so source = c0^2/rho0 * integral(q) dt.
-        const scalar dt(runTime.deltaTValue());
-
-        const dimensionedScalar fac
+        const surfaceScalarField phiU
         (
-            "fac",
-            sqr(dimVelocity)*dimTime/dimDensity,
-            sqr(c0.value())*dt/(2.0*rho0.value())
+            "phiU", fvc::interpolate(Ubar) & mesh.Sf()
         );
 
-        lighthillS() += fac*(q + lighthillQOld());
-        lighthillQOld() = q;
+        fvScalarMatrix Seq
+        (
+            fvm::ddt(lighthillS()) + fvm::div(phiU, lighthillS())
+           == q/rho0
+        );
+        Seq.solve();
 
-        if (sourceWrite && runTime.timeIndex() <= 3)
-        {
-            Info<< "lighthill: dt=" << dt << " qmax=" << gMax(mag(q.primitiveField()))
-                << " Smax=" << gMax(mag(lighthillS().primitiveField())) << endl;
-        }
-
-        source = lighthillS();
+        // The solver's RHS is c0^2 S_psi with S_psi = S.
+        source = sqr(c0)*lighthillS();
 
         source.correctBoundaryConditions();
     }
