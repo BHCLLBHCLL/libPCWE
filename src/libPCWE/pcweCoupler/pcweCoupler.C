@@ -100,6 +100,7 @@ Foam::pcweCoupler::pcweCoupler
     uName_(dict.getOrDefault<word>("uField", "U")),
     regionName_(dict.getOrDefault<word>("acousticRegion", "acoustic")),
     mapInterval_(dict.getOrDefault<label>("mapInterval", 1)),
+    lighthill_(dict.getOrDefault<bool>("lighthill", false)),
     subCycles_(dict.getOrDefault<label>("subCycles", 1)),
     protectFields_
     (
@@ -221,6 +222,68 @@ bool Foam::pcweCoupler::execute()
         Info<< "pcweCoupler: mapping src -> acoustic" << endl;
     }
 
+    if (lighthill_)
+    {
+        const IOdictionary pcweProps
+        (
+            IOobject
+            (
+                "pcweProperties", runTime_.constant(), acMeshPtr_(),
+                IOobject::MUST_READ, IOobject::NO_WRITE
+            )
+        );
+        const scalar rho0(pcweProps.get<scalar>("rho0"));
+
+        const volVectorField& U(mesh_.lookupObject<volVectorField>(uName_));
+
+        // Lighthill tensor of the incompressible flow: T = rho0 u (x) u
+        volSymmTensorField T
+        (
+            IOobject
+            (
+                "T", runTime_.timeName(), mesh_,
+                IOobject::NO_READ, IOobject::NO_WRITE
+            ),
+            rho0*sqr(U)
+        );
+
+        volSymmTensorField Tac(mapper_->mapSrcToTgt(T)());
+
+        // Locally conservative projection (same as the scalar source)
+        const scalarField& Vt = acMeshPtr_().V();
+        symmTensorField& Tc = Tac.primitiveFieldRef();
+
+        forAll(Tc, i)
+        {
+            Tc[i] /= Vt[i];
+        }
+
+        Tac.correctBoundaryConditions();
+
+        solver_->setLighthillT(Tac);
+
+        if (runTime_.timeIndex() <= 3)
+        {
+            scalar maxTxx = 0;
+            const symmTensorField& Tc2 = Tac.primitiveField();
+
+            forAll(Tc2, i)
+            {
+                maxTxx = max(maxTxx, mag(Tc2[i].xx()));
+            }
+
+            const volScalarField TxxF(T.component(symmTensor::XX)());
+            const volScalarField TxxA(Tac.component(symmTensor::XX)());
+            const scalar srcInt(fvc::domainIntegrate(TxxF).value());
+            const scalar tgtInt(fvc::domainIntegrate(TxxA).value());
+
+            Info<< "pcweCoupler: Lighthill tensor mapped, max|Txx| = "
+                << maxTxx << ", Txx integrals flow = " << srcInt
+                << ", acoustic = " << tgtInt << endl;
+        }
+    }
+    else
+    {
     volScalarField Sac(mapper_->mapSrcToTgt(S)());
 
     // Locally conservative projection: the unnormalised mapping returns
@@ -290,6 +353,7 @@ bool Foam::pcweCoupler::execute()
     }
 
     solver_->setSource(Sac);
+    }
 
     const scalar co = solver_->courant();
 

@@ -194,4 +194,9 @@ PCWE 势方程：
 - **边界注意**：div(div(T)) 在边界单元受 T 的边界条件影响（一阶），导致整体
   幅值偏低并随网格加密收敛；建议 T 在边界满足与 BC 一致的导数条件（如 cos 型
   分布），或按内部单元比较、加密网格。频域测试的 6% 容差即由此而来。
-- Phase E（流动侧 T_ij 输出 + 局部守恒映射 + FWH/解析对比）待实施。
+- **Phase E（耦合）已实现**：pcweInSitu { lighthill true; } 在流动网格上构造
+  T = rho0 u(x)u，按与标量源相同的**局部守恒投影**映射到声学网格，并通过
+  pcweSolver::setLighthillT 交给声学求解器；测试 T25（tests/lighthillCoupling）：
+  Txx 积分比 acoustic/flow = 1.0，耦合算例正常完成。
+  T 目前只含雷诺应力项（(p - c0^2 rho) delta 与黏性项未加，低马赫不可压流动
+  通常可忽略）；与 FWH/解析远场的定量对比仍待做。

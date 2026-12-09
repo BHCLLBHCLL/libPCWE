@@ -525,6 +525,14 @@ else
     fail "Lighthill source advection"
 fi
 
+# --- T25 in-situ Lighthill coupling ----------------------------------------
+say "T25 in-situ Lighthill tensor coupling (coupledCavity)"
+if python3 "$ROOT/tests/lighthillCoupling/checkLighthillCoupling.py" 2>&1 | tail -1 | grep -q PASS; then
+    pass "tensor mapped conservatively and the coupled run completes"
+else
+    fail "Lighthill coupling"
+fi
+
 # ==========================================================================
 say ""
 if [ $FAIL -eq 0 ]; then

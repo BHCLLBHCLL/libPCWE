@@ -65,6 +65,9 @@ class pcweCoupler
         word regionName_;
         label mapInterval_;
 
+        //- Use the Lighthill tensor source instead of the pressure source
+        bool lighthill_;
+
         //- Acoustic sub-steps per flow step
         label subCycles_;
 

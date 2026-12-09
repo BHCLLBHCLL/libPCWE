@@ -242,6 +242,9 @@ public:
         //- Set the source field directly (in-situ coupling)
         void setSource(const volScalarField& S);
 
+        //- Set the Lighthill tensor directly (in-situ coupling)
+        void setLighthillT(const volSymmTensorField& T);
+
         //- Apply the optional Laplacian source filter
         void applySourceFilter();
 

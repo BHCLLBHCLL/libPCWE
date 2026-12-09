@@ -24,6 +24,7 @@
 | T22 | Lighthill tensor source (time domain) | source equals c0^2/rho0*integral(div(div(T))) dt to 3.7e-5 |
 | T23 | Lighthill tensor source (frequency domain) | paMag within 6% of the analytic pressure |
 | T24 | Lighthill source advection (moving medium) | steady profile within 2% of -(kx/U) sin(kx x) |
+| T25 | in-situ Lighthill tensor coupling | tensor mapped conservatively (integral ratio 1.0); run completes |
 | T18 | harmonic tube with matched impedance | |pa| uniform within 2% of rho0*Q/(2 c0) |
 | T19 | axisymmetric (2.5D) manufactured solution | relative L2 within 2e-2 (measured 3.5e-4) |
 | T20 | acoustic sub-cycling | flow bit-identical; acoustics converges with the sub-step count |

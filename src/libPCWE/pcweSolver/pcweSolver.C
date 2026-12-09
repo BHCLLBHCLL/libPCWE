@@ -1200,6 +1200,12 @@ tmp<volScalarField> pcweSolver::laplacianHarmonic
 }
 
 
+void pcweSolver::setLighthillT(const volSymmTensorField& T)
+{
+    lighthillT.reset(new volSymmTensorField(T));
+}
+
+
 void pcweSolver::setSource(const volScalarField& S)
 {
     source == S;
